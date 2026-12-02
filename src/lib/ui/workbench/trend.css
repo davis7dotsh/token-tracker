@@ -1,0 +1,261 @@
+.trend {
+  min-width: 0;
+  container: trend / inline-size;
+  border-top: 1px solid var(--wb-line);
+}
+.trend header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 58px;
+}
+.trend .controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.trend .kinds button {
+  display: grid;
+  place-items: center;
+  padding: 0 7px;
+}
+.trend .lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.trend .point {
+  position: absolute;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--wb-bg);
+  border-radius: 50%;
+  background: var(--ink);
+  pointer-events: none;
+}
+.trend .chart {
+  display: grid;
+  grid-template-columns: 5.5ch minmax(0, 1fr);
+  grid-template-rows: clamp(140px, 24vh, 260px) 24px;
+  gap: 0 9px;
+  padding-top: 8px;
+  font: 11px var(--wb-mono);
+  color: var(--wb-muted);
+}
+.trend .ticks,
+.trend .rules {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.trend .ticks {
+  align-items: end;
+  white-space: nowrap;
+}
+.trend .ticks span {
+  line-height: 0;
+}
+.trend .plot,
+.trend .dates {
+  min-width: 0;
+  position: relative;
+}
+.trend .rules {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.trend .rules i {
+  border-top: 1px dashed var(--wb-line);
+}
+.trend .rules i:last-child {
+  border-top-style: solid;
+}
+.trend .buckets {
+  display: flex;
+  position: relative;
+  height: 100%;
+}
+.trend .bucket {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  flex-direction: column-reverse;
+  align-items: center;
+  transition: background-color 0.2s;
+}
+.trend .segment {
+  width: 70%;
+  max-width: 72px;
+  background: var(--ink);
+  transition: opacity 0.2s;
+}
+.trend .segment:last-child {
+  border-radius: 2px 2px 0 0;
+}
+.trend .bucket.dim .segment {
+  opacity: 0.35;
+}
+.trend .lines path {
+  transition: opacity 0.2s;
+}
+.trend .lines.dim path {
+  opacity: 0.5;
+}
+.trend .bucket[aria-pressed='true'],
+.trend .bucket:focus-visible {
+  background: color-mix(in srgb, var(--wb-accent) 9%, transparent);
+  box-shadow: inset 0 -3px var(--wb-accent);
+}
+.trend .bucket:focus-visible {
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .trend .bucket:hover {
+    background: color-mix(in srgb, var(--wb-accent) 7%, transparent);
+  }
+}
+.trend .partial .segment {
+  background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgb(0 0 0 / 0.28) 4px 6px);
+}
+.trend .dates {
+  grid-column: 2;
+  overflow: hidden;
+}
+.trend .dates span {
+  position: absolute;
+  top: 7px;
+  left: clamp(calc(var(--characters) / 2), var(--position), calc(100% - var(--characters) / 2));
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.trend .series-key {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 40px;
+  padding-bottom: 4px;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+  color: var(--wb-muted);
+  font-size: 12px;
+}
+.trend .key-item {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: min(21ch, 65%);
+}
+.trend .key-item > span,
+.trend .tip-row span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.trend .dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ink);
+  flex: none;
+}
+.trend .tip {
+  --width: min(245px, 100%);
+  position: absolute;
+  left: clamp(0px, calc(var(--position) - var(--width) / 2), calc(100% - var(--width)));
+  width: var(--width);
+  bottom: calc(100% + 6px);
+  padding: 8px 10px;
+  border: 1px solid var(--wb-line);
+  border-radius: 5px;
+  background: var(--wb-panel);
+  color: var(--wb-ink);
+  box-shadow: 0 4px 15px #0002;
+  z-index: 2;
+  pointer-events: none;
+  font:
+    12px/1.5 'Geist Variable',
+    system-ui,
+    sans-serif;
+}
+.trend .tip.below {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+.trend .tip.clamped {
+  top: var(--tip-top, 0px);
+  bottom: auto;
+}
+.trend .tip-head,
+.trend .tip-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.trend .tip-head {
+  justify-content: space-between;
+  margin-bottom: 3px;
+  border-bottom: 1px solid var(--wb-line);
+}
+.trend .tip b {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: 560;
+}
+.trend .note {
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: 100%;
+  padding: 5px;
+  background: var(--wb-bg);
+  text-align: center;
+  font:
+    13px 'Geist Variable',
+    system-ui,
+    sans-serif;
+}
+@container trend (max-width: 560px) {
+  .trend h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .trend .controls {
+    flex: 1;
+    justify-content: space-between;
+  }
+  .trend .controls .wb-segmented button {
+    padding: 0 7px;
+  }
+}
+@container trend (max-width: 640px) {
+  .trend .dates .dense {
+    display: none;
+  }
+}
+@container trend (max-width: 420px) {
+  .trend .chart {
+    grid-template-columns: 5.2ch minmax(0, 1fr);
+    gap: 0 5px;
+    font-size: 10px;
+  }
+}

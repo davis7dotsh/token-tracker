@@ -1,5 +1,17 @@
-import type { StandardSchemaV1 } from 'runed/kit';
 import type { UsageQuery } from '../shared/domain';
+
+export interface StandardSchemaV1<Input = unknown, Output = Input> {
+  readonly '~standard': {
+    readonly version: 1;
+    readonly vendor: string;
+    readonly validate: (
+      value: unknown,
+    ) =>
+      | { readonly value: Output }
+      | { readonly issues: readonly { readonly path?: readonly PropertyKey[]; readonly message: string }[] };
+    readonly types?: { readonly input: Input; readonly output: Output };
+  };
+}
 
 export const filterKeys = ['harnesses', 'providers', 'models', 'devices', 'projects'] as const;
 export const breakdownGroups = ['harnesses', 'models', 'providers', 'devices', 'projects'] as const;
@@ -141,17 +153,24 @@ export const saveHiddenProjects = (projects: readonly string[]) => {
   }
 };
 
-export const usageQueryFromParams = (params: DashboardUrlState, timezone: string) =>
-  ({
+export const usageQueryFromParams = (params: DashboardUrlState, timezone: string): UsageQuery => {
+  const harnesses = decodeFilter(params.harnesses);
+  const providers = decodeFilter(params.providers);
+  const models = decodeFilter(params.models);
+  const devices = decodeFilter(params.devices);
+  const projects = decodeFilter(params.projects);
+  const excludedProjects = decodeHidden(params.excludedProjects);
+  return {
     range: params.range,
     timezone,
-    harnesses: decodeFilter(params.harnesses),
-    providers: decodeFilter(params.providers),
-    models: decodeFilter(params.models),
-    devices: decodeFilter(params.devices),
-    projects: decodeFilter(params.projects),
-    excludedProjects: decodeHidden(params.excludedProjects),
-  }) satisfies UsageQuery;
+    ...(harnesses !== undefined ? { harnesses } : {}),
+    ...(providers !== undefined ? { providers } : {}),
+    ...(models !== undefined ? { models } : {}),
+    ...(devices !== undefined ? { devices } : {}),
+    ...(projects !== undefined ? { projects } : {}),
+    ...(excludedProjects !== undefined ? { excludedProjects } : {}),
+  };
+};
 
 export const normalizedDashboardParams = (params: DashboardUrlState) => ({
   range: params.range,

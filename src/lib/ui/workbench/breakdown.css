@@ -1,0 +1,291 @@
+.breakdown {
+  container: breakdown / inline-size;
+  min-width: 0;
+  border-top: 1px solid var(--wb-line);
+  --slot: 32px;
+}
+.breakdown header,
+.breakdown .scope,
+.breakdown .nav,
+.breakdown .tabs,
+.breakdown .name,
+.breakdown .all {
+  display: flex;
+  align-items: center;
+}
+.breakdown header {
+  justify-content: space-between;
+  height: 60px;
+  gap: 8px;
+}
+.breakdown .scope {
+  min-width: 0;
+  gap: 13px;
+  white-space: nowrap;
+}
+.breakdown .scope h2,
+.breakdown .scope span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.breakdown .scope span,
+.breakdown .value,
+.breakdown .pct {
+  font-variant-numeric: tabular-nums;
+}
+.breakdown .scope span {
+  color: var(--wb-muted);
+}
+.breakdown .nav {
+  flex: none;
+  gap: 2px;
+}
+.breakdown .nav button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 3px;
+}
+.breakdown .nav .clear {
+  margin-left: 3px;
+}
+.breakdown .nav .prev svg {
+  transform: rotate(180deg);
+}
+.breakdown .nav button:hover:not(:disabled),
+.breakdown .all:hover {
+  color: var(--wb-accent);
+  background: var(--wb-soft);
+}
+.breakdown .tabs {
+  display: none;
+}
+.breakdown .layout {
+  display: grid;
+  min-width: 0;
+  column-gap: clamp(18px, 2.4cqi, 36px);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-areas: 'models models projects projects devices devices' 'providers providers providers harnesses harnesses harnesses';
+}
+.breakdown .panel {
+  grid-area: var(--area);
+  min-width: 0;
+  padding-bottom: 12px;
+  border-top: 1px solid var(--wb-line);
+}
+.breakdown h3 {
+  display: flex;
+  align-items: center;
+  height: 38px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 590;
+  letter-spacing: -0.025em;
+}
+.breakdown .ranked {
+  height: calc(10 * var(--slot));
+}
+.breakdown .tail,
+.breakdown .all,
+.breakdown .row {
+  height: var(--slot);
+}
+.breakdown .row {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr) 44px 8.4ch 3.7ch;
+  gap: 7px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.breakdown .value,
+.breakdown .pct {
+  text-align: right;
+}
+.breakdown .value {
+  font-weight: 540;
+}
+.breakdown .pct {
+  color: var(--wb-muted);
+  font-size: 11px;
+}
+.breakdown .swatch {
+  display: block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+.breakdown .identity {
+  min-width: 0;
+  position: relative;
+}
+.breakdown .name {
+  gap: 4px;
+  min-width: 0;
+}
+.breakdown .name > span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.breakdown .name small {
+  font: 10px var(--wb-mono);
+  flex: none;
+  color: var(--wb-muted);
+}
+.breakdown .share {
+  transition: width 0.45s cubic-bezier(0.33, 1, 0.68, 1);
+  position: absolute;
+  bottom: -3px;
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink);
+  opacity: 0.65;
+}
+.breakdown .sparkline {
+  width: 100%;
+  height: 18px;
+  color: var(--ink);
+}
+.breakdown .sparkline svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.breakdown .row[aria-pressed='true'],
+.breakdown .bar-row[aria-pressed='true'] {
+  background: var(--wb-soft);
+  color: var(--wb-accent);
+}
+.breakdown .row[aria-pressed='true'] .name,
+.breakdown .bar-row[aria-pressed='true'] .name {
+  font-weight: 650;
+}
+.breakdown button.row:hover,
+.breakdown .bar-row:hover {
+  background: var(--wb-soft);
+}
+.breakdown .all {
+  gap: 4px;
+  color: var(--wb-accent);
+  font-size: 12px;
+}
+.breakdown .empty {
+  display: flex;
+  align-items: center;
+  height: var(--slot);
+  font-size: 12px;
+  color: var(--wb-muted);
+}
+.breakdown .split-bars {
+  height: calc(6 * var(--slot));
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.breakdown .bar-row {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 12.5ch) minmax(48px, 1fr) 8.4ch 3.7ch;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  height: var(--slot);
+  text-align: left;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.breakdown .bar-track {
+  height: 8px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--wb-ink) 7%, transparent);
+  overflow: hidden;
+}
+.breakdown .bar-fill {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+  border-radius: 2px;
+  background: var(--ink);
+  transition: width 0.45s cubic-bezier(0.33, 1, 0.68, 1);
+}
+@container breakdown (560px <= width < 900px) {
+  .breakdown .layout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: 'models projects' 'devices providers' 'devices harnesses';
+  }
+  .breakdown .split-bars {
+    height: calc(5 * var(--slot));
+  }
+}
+@container breakdown (max-width: 899px) {
+  .breakdown .sparkline {
+    display: none;
+  }
+  .breakdown .row {
+    grid-template-columns: 7px minmax(0, 1fr) 8.4ch 3.7ch;
+  }
+}
+@container breakdown (width < 560px) {
+  .breakdown header {
+    height: 56px;
+  }
+  .breakdown .scope {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 2px;
+  }
+  .breakdown .scope h2 {
+    font-size: 17px;
+    max-width: 100%;
+  }
+  .breakdown .scope span {
+    max-width: 100%;
+    font-size: 12px;
+  }
+  .breakdown .tabs {
+    display: flex;
+    height: 35px;
+    border-bottom: 1px solid var(--wb-line);
+  }
+  .breakdown .tabs button {
+    align-self: stretch;
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--wb-muted);
+    border-bottom: 2px solid transparent;
+  }
+  .breakdown .tabs [aria-selected='true'] {
+    border-color: var(--wb-accent);
+    color: var(--wb-ink);
+    font-weight: 580;
+  }
+  .breakdown .layout {
+    display: block;
+  }
+  .breakdown .panel {
+    display: none;
+    height: calc(12 * var(--slot) + 22px);
+    padding: 6px 0 16px;
+    border: 0;
+  }
+  .breakdown .panel.visible {
+    display: block;
+  }
+  .breakdown h3 {
+    display: none;
+  }
+  .breakdown .split-bars {
+    height: calc(11 * var(--slot));
+  }
+  .breakdown .bar-row {
+    grid-template-columns: 7px minmax(0, 10.5ch) minmax(40px, 1fr) 8ch 3.7ch;
+    gap: 6px;
+  }
+}

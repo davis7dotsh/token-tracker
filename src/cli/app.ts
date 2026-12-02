@@ -82,6 +82,8 @@ const makeCheckCommand = <Name extends string>(name: Name) =>
             }),
           }
         : data;
+      const harnesses = selections(options.harness);
+      const models = selections(options.model)?.map((model) => resolveDisplayModel(model, pricing.policy));
       const result = yield* Effect.try({
         try: () =>
           buildDashboard(
@@ -89,9 +91,9 @@ const makeCheckCommand = <Name extends string>(name: Name) =>
             {
               range: custom ? 'all' : options.range,
               timezone: Option.getOrElse(options.timezone, () => Intl.DateTimeFormat().resolvedOptions().timeZone),
-              harnesses: selections(options.harness),
-              models: selections(options.model)?.map((model) => resolveDisplayModel(model, pricing.policy)),
-              projects,
+              ...(harnesses ? { harnesses } : {}),
+              ...(models ? { models } : {}),
+              ...(projects ? { projects } : {}),
             },
             now,
             hostname(),

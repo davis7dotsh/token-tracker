@@ -39,7 +39,7 @@ test('Cloudflare forwarding separates signed-in dashboard reads from authenticat
   const device = { id: 'laptop', name: 'Private laptop', platform: 'darwin' };
   try {
     // Missing bindings fail closed instead of making a public dashboard.
-    expect(dashboardPasscode({ platform: undefined })).toBe('');
+    expect(dashboardPasscode({})).toBe('');
     const registered = await rpc('RegisterDevice', { device, pairingSecret });
     const decoded: { exit?: { value?: { token?: string } } } = JSON.parse(registered.trim());
     const token = decoded.exit?.value?.token;

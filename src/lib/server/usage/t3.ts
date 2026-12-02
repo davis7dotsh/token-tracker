@@ -39,7 +39,7 @@ export const readT3Metadata = Effect.fn('usage.readT3Metadata')(
     if (filenames.length === 0) return new Map<string, T3Metadata>();
     const metadata = yield* runT3DatabaseProcess(queryT3Databases, {
       filenames,
-      environmentId,
+      ...(environmentId !== undefined ? { environmentId } : {}),
       baseUrl,
       reportFailures: true,
     });

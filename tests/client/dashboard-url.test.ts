@@ -245,7 +245,9 @@ describe('dashboard URL state', () => {
     });
     const query = usageQueryFromParams(state, 'UTC');
     expect(usageQueryFromParams(next, 'UTC')).toEqual(query);
-    expect(Object.keys(query).sort()).toEqual(['range', 'timezone', 'excludedProjects', ...filterKeys].sort());
+    const allowedKeys = new Set<string>(['range', 'timezone', 'excludedProjects', ...filterKeys]);
+    expect(Object.keys(query).every((k) => allowedKeys.has(k))).toBe(true);
+    expect(Object.keys(query).sort()).toEqual(['harnesses', 'models', 'range', 'timezone']);
     expect(JSON.stringify(usageQueryFromParams(next, 'UTC'))).toBe(JSON.stringify(query));
     expect(JSON.stringify(usageQueryFromParams(validate({ ...next, harnesses: 'codex' }), 'UTC'))).not.toBe(
       JSON.stringify(query),

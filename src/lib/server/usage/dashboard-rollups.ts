@@ -116,7 +116,7 @@ const prepare = (events: readonly UsageEvent[], policy: PricingPolicy) => {
     }
     const last = blocks.at(-1);
     if (!rows && last && !last.rows) last.end = end;
-    else blocks.push({ start, end, min, max, rows });
+    else blocks.push({ start, end, min, max, ...(rows ? { rows } : {}) });
     start = end;
   }
   previousBlocks = nextBlocks;

@@ -1,21 +1,27 @@
 <script lang="ts">
-  import { sharedPricingSaves } from '#lib/client/pricing-saves.ts';
-  import { getSettings } from '#lib/client/settings.svelte.ts';
-  import PricingEditor from '#lib/components/PricingEditor.svelte';
-
+  import { Layer } from 'effect';
+  import { onMount } from 'svelte';
+  import { TabAtomRegistryLayer } from '#lib/ui/atoms';
+  import { mountEffectUi } from '#lib/ui/mount';
+  import { DashboardRpc } from '#lib/ui/services/dashboard-rpc';
+  import { PricingEditor, PricingSavesService } from '#lib/ui/settings/PricingEditor';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
-  const settings = getSettings();
-  // Unpriced models come from all synced history, not a dashboard date range.
-  const query = { range: 'all', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } as const;
+  let container: HTMLDivElement;
+
+  onMount(() => {
+    const query = { range: 'all', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } as const;
+    const mounted = mountEffectUi(
+      container,
+      PricingEditor,
+      { initialCatalog: data.catalog, initialCatalogError: data.catalogError, query },
+      Layer.mergeAll(DashboardRpc.layer(), PricingSavesService.layer, TabAtomRegistryLayer),
+      { key: 'settings-pricing' },
+    );
+    return () => mounted.dispose();
+  });
 </script>
 
 <h1 class="settings-title">Pricing</h1>
-<PricingEditor
-  initial={data}
-  client={settings.client}
-  saves={sharedPricingSaves()}
-  {query}
-  bind:adminSecret={settings.adminSecret}
-/>
+<div bind:this={container}></div>
