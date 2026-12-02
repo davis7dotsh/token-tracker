@@ -1,5 +1,5 @@
 import { Query } from '@effect/ui';
-import { Context, Effect, Layer, Schema } from 'effect';
+import { Context, Deferred, Effect, Exit, Layer, Schema } from 'effect';
 import { usageViewSize } from '#lib/client/dashboard-rpc';
 import { makeWorkbenchCache, usageScopeKey } from '#lib/client/workbench-cache';
 import {
@@ -46,6 +46,12 @@ export interface UsageViewCacheShape {
   readonly putPage: (pageKey: string, view: DashboardView, started: Date) => void;
   readonly setActive: (scopeSortKey: string, view: DashboardView) => void;
   readonly invalidatePages: () => void;
+  readonly prefetch: (
+    pageKey: string,
+    started: Date,
+    run: Effect.Effect<DashboardView, RpcError>,
+  ) => Effect.Effect<void>;
+  readonly awaitPrefetch: (pageKey: string) => Effect.Effect<DashboardView | undefined>;
 }
 
 /**
@@ -53,12 +59,16 @@ export interface UsageViewCacheShape {
  * pages while retaining ONLY the currently displayed view as a delta revision base
  * past the 60s page TTL (so minute polls still issue GetUsageViewUpdate and stale
  * prefetches can never overwrite the active scope's base or retain oversized views).
+ * Also coordinates a single cancelable speculative prefetch that navigation can join.
  */
 export class UsageViewCache extends Context.Service<UsageViewCache, UsageViewCacheShape>()('usage/UsageViewCache') {
   static readonly make = (weight: (value: DashboardView) => number = usageViewSize) =>
     Layer.sync(this, () => {
       const pages = makeWorkbenchCache<DashboardView>(weight);
       let activeBase: { readonly key: string; readonly view: DashboardView } | undefined;
+      let inFlight:
+        | { readonly key: string; readonly deferred: Deferred.Deferred<DashboardView | undefined> }
+        | undefined;
       return {
         getPage: (pageKey, now) => pages.get(pageKey, now),
         getBase: (scopeSortKey, pageKey, now) =>
@@ -72,6 +82,31 @@ export class UsageViewCache extends Context.Service<UsageViewCache, UsageViewCac
         invalidatePages: () => {
           pages.clear();
         },
+        prefetch: (pageKey, started, run) =>
+          Effect.suspend(() => {
+            if (pages.get(pageKey)) return Effect.void;
+            if (inFlight?.key === pageKey) return Deferred.await(inFlight.deferred).pipe(Effect.asVoid);
+            const deferred = Deferred.makeUnsafe<DashboardView | undefined>();
+            const entry = { key: pageKey, deferred };
+            inFlight = entry;
+            return run.pipe(
+              Effect.tap((view) =>
+                Effect.sync(() => {
+                  pages.put(pageKey, view, started);
+                }),
+              ),
+              Effect.onExit((exit) =>
+                Effect.sync(() => {
+                  if (inFlight === entry) inFlight = undefined;
+                }).pipe(Effect.andThen(Deferred.succeed(deferred, Exit.isSuccess(exit) ? exit.value : undefined))),
+              ),
+              Effect.ignore,
+            );
+          }),
+        awaitPrefetch: (pageKey) =>
+          Effect.suspend(() =>
+            inFlight?.key === pageKey ? Deferred.await(inFlight.deferred) : Effect.succeed(undefined),
+          ),
       };
     });
 
@@ -94,23 +129,28 @@ export class GetUsageView extends Query.Service<GetUsageView>()('usage/GetUsageV
     Effect.gen(function* () {
       const rpc = yield* DashboardRpc;
       const viewCache = yield* UsageViewCache;
-      return ({ query, page, sort }) => {
-        const scopeSortKey = `${usageScopeKey(query)}:${sort.by}:${sort.order}`;
-        const pageKey = `${scopeSortKey}:${page}`;
-        const cached = viewCache.getPage(pageKey);
-        if (cached) return Effect.succeed(cached);
-        const base = viewCache.getBase(scopeSortKey, pageKey);
-        const started = new Date();
-        // On a cold first load with ?day=... in the URL, ask the hub to embed that bucket.
-        const requestedBucket = !base ? currentUrlDay() : undefined;
-        return rpc.getUsageView(query, page, base, isDefaultSessionSort(sort) ? undefined : sort, requestedBucket).pipe(
-          Effect.tap((view) =>
-            Effect.sync(() => {
-              viewCache.putPage(pageKey, view, started);
-            }),
-          ),
-        );
-      };
+      return ({ query, page, sort }) =>
+        Effect.gen(function* () {
+          const scopeSortKey = `${usageScopeKey(query)}:${sort.by}:${sort.order}`;
+          const pageKey = `${scopeSortKey}:${page}`;
+          const cached = viewCache.getPage(pageKey);
+          if (cached) return cached;
+          const prefetched = yield* viewCache.awaitPrefetch(pageKey);
+          if (prefetched) return prefetched;
+          const base = viewCache.getBase(scopeSortKey, pageKey);
+          const started = new Date();
+          // On a cold first load with ?day=... in the URL, ask the hub to embed that bucket.
+          const requestedBucket = !base ? currentUrlDay() : undefined;
+          const view = yield* rpc.getUsageView(
+            query,
+            page,
+            base,
+            isDefaultSessionSort(sort) ? undefined : sort,
+            requestedBucket,
+          );
+          viewCache.putPage(pageKey, view, started);
+          return view;
+        });
     }),
   );
 }

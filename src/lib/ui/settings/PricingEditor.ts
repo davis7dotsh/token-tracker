@@ -170,6 +170,10 @@ export const PricingMessage = UiSchema.TaggedEnum({
   ClickedRetryLoad: {},
   ClickedRetryWrite: { write: WriteSchema },
   FiredAutosaveTimer: {},
+  LoadedCatalog: {
+    catalog: PricingCatalogSchema,
+    saveSnapshot: Schema.NullOr(SaveSnapshotSchema),
+  },
   LoadedUnresolved: {
     unresolved: PricingSettings.fields.unresolved,
     saveSnapshot: Schema.NullOr(SaveSnapshotSchema),
@@ -188,6 +192,7 @@ export const PricingMessage = UiSchema.TaggedEnum({
     resultWrite: Schema.NullOr(WriteSchema),
     failedWriteModel: Schema.NullOr(Schema.String),
     settledIdle: Schema.Boolean,
+    initialSync: Schema.Boolean,
   },
 });
 
@@ -221,21 +226,48 @@ class DiscardPricingModelCommand extends Command.Service<DiscardPricingModelComm
   );
 }
 
-class LoadPricingCommand extends Command.Service<LoadPricingCommand>()('settings/LoadPricing', {
+class LoadPricingCatalogCommand extends Command.Service<LoadPricingCatalogCommand>()('settings/LoadPricingCatalog', {
   mode: 'switch',
-  args: {
-    query: UsageQuery,
-    mode: Schema.Literals(['initial', 'full']),
-    initialRevision: Schema.NullOr(Schema.String),
-    initialRules: Schema.NullOr(Schema.Array(PricingRule)),
-  },
   success: PricingMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const rpc = yield* DashboardRpc;
       const saves = yield* PricingSavesService;
-      return ({ query, mode, initialRevision, initialRules }) =>
+      return () =>
+        Effect.gen(function* () {
+          if (saves && !isIdle(saves.state())) return PricingMessage.IgnoredStaleLoad();
+          const since = saves ? saves.state().generation : 0;
+          const catalog = yield* rpc.getPricingCatalog();
+          if (saves && !saves.acknowledge(catalog.info.rules, since)) {
+            return PricingMessage.IgnoredStaleLoad();
+          }
+          return PricingMessage.LoadedCatalog({
+            catalog: { info: catalog.info, secretRequired: catalog.secretRequired },
+            saveSnapshot: saves ? toSaveSnapshot(saves.state()) : null,
+          });
+        }).pipe(Effect.catch((err) => Effect.succeed(PricingMessage.FailedLoad({ message: err.message }))));
+    }),
+  );
+}
+
+class LoadUnresolvedPricingCommand extends Command.Service<LoadUnresolvedPricingCommand>()(
+  'settings/LoadUnresolvedPricing',
+  {
+    mode: 'switch',
+    args: {
+      query: UsageQuery,
+      expectedRevision: Schema.String,
+      initialRules: Schema.NullOr(Schema.Array(PricingRule)),
+    },
+    success: PricingMessage,
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const rpc = yield* DashboardRpc;
+      const saves = yield* PricingSavesService;
+      return ({ query, expectedRevision, initialRules }) =>
         Effect.gen(function* () {
           const loadAtomic = Effect.gen(function* () {
             if (saves && !isIdle(saves.state())) return PricingMessage.IgnoredStaleLoad();
@@ -251,24 +283,23 @@ class LoadPricingCommand extends Command.Service<LoadPricingCommand>()('settings
             });
           });
 
-          if (mode === 'initial' && initialRevision !== null && initialRules !== null) {
+          if (initialRules !== null) {
             const acked = saves ? saves.acknowledge(initialRules, 0) : true;
             if (!acked) return yield* loadAtomic;
-            const since = saves ? saves.state().generation : 0;
-            const unresolvedRes = yield* rpc.getUnresolvedPricing(query);
-            if (saves && (saves.state().generation !== since || !isIdle(saves.state()))) {
-              return PricingMessage.IgnoredStaleLoad();
-            }
-            if (unresolvedRes.revision === initialRevision) {
-              return PricingMessage.LoadedUnresolved({
-                unresolved: unresolvedRes.unresolved,
-                saveSnapshot: saves ? toSaveSnapshot(saves.state()) : null,
-              });
-            }
-            // SSR catalog revision diverged from live unresolved revision: fetch one atomic snapshot.
-            return yield* loadAtomic;
           }
-
+          if (saves && !isIdle(saves.state())) return PricingMessage.IgnoredStaleLoad();
+          const since = saves ? saves.state().generation : 0;
+          const unresolvedRes = yield* rpc.getUnresolvedPricing(query);
+          if (saves && (saves.state().generation !== since || !isIdle(saves.state()))) {
+            return PricingMessage.IgnoredStaleLoad();
+          }
+          if (unresolvedRes.revision === expectedRevision) {
+            return PricingMessage.LoadedUnresolved({
+              unresolved: unresolvedRes.unresolved,
+              saveSnapshot: saves ? toSaveSnapshot(saves.state()) : null,
+            });
+          }
+          // Catalog revision diverged from live unresolved revision: fetch one atomic snapshot.
           return yield* loadAtomic;
         }).pipe(Effect.catch((err) => Effect.succeed(PricingMessage.FailedLoad({ message: err.message }))));
     }),
@@ -367,8 +398,8 @@ const pricingSavesSubscription = () =>
         if (!saves) return Stream.empty;
         return Stream.callback<typeof PricingMessage.Type>((queue) =>
           Effect.acquireRelease(
-            Effect.sync(() =>
-              saves.subscribe((state: PricingSavesState, result?: PricingWriteResult) => {
+            Effect.sync(() => {
+              const unsubscribe = saves.subscribe((state: PricingSavesState, result?: PricingWriteResult) => {
                 const failedWriteModel =
                   result &&
                   !result.ok &&
@@ -385,10 +416,25 @@ const pricingSavesSubscription = () =>
                     resultWrite: result ? result.write : null,
                     failedWriteModel,
                     settledIdle: Boolean(result && isIdle(state)),
+                    initialSync: false,
                   }),
                 );
-              }),
-            ),
+              });
+              // Sync current state immediately so a write settling between init and attach is never missed.
+              Queue.offerUnsafe(
+                queue,
+                PricingMessage.ReceivedSavesUpdate({
+                  snapshot: toSaveSnapshot(saves.state()),
+                  resultOk: null,
+                  resultInfo: null,
+                  resultWrite: null,
+                  failedWriteModel: null,
+                  settledIdle: false,
+                  initialSync: true,
+                }),
+              );
+              return unsubscribe;
+            }),
             (cleanup) => Effect.sync(cleanup),
           ),
         );
@@ -410,6 +456,7 @@ const PricingEditorModel = Schema.Struct({
   initialError: Schema.String,
   loadError: Schema.String,
   pendingReload: Schema.Boolean,
+  awaitingSaves: Schema.Boolean,
   success: Schema.String,
   editing: Schema.Boolean,
   draft: DraftSchema,
@@ -471,6 +518,7 @@ const PricingEditorBase = Html.component({
       initialError: $.props.initialCatalogError,
       loadError: '',
       pendingReload: false,
+      awaitingSaves: Boolean(state && !isIdle(state)),
       success: '',
       editing: Boolean(firstRule),
       draft: fromRuleToDraft(firstRule?.model ?? '', firstRule),
@@ -484,14 +532,15 @@ const PricingEditorBase = Html.component({
     if ($.props.initialCatalogError || (state && !isIdle(state))) {
       return step;
     }
-    return step.run(
-      LoadPricingCommand.make({
-        query: $.props.query,
-        mode: startingCatalog ? 'initial' : 'full',
-        initialRevision: startingCatalog?.info.revision ?? null,
-        initialRules: startingCatalog ? [...startingCatalog.info.rules] : null,
-      }),
-    );
+    return startingCatalog
+      ? step.run(
+          LoadUnresolvedPricingCommand.make({
+            query: $.props.query,
+            expectedRevision: startingCatalog.info.revision,
+            initialRules: [...startingCatalog.info.rules],
+          }),
+        )
+      : step.run(LoadPricingCatalogCommand.make());
   },
   update: {
     UpdatedAdminSecret: ($, { value }) => $.run(SharedAdminSecret.set(value)),
@@ -664,14 +713,16 @@ const PricingEditorBase = Html.component({
       if (!isIdle(saveState)) {
         return $.evolve({ initialError: '', loadError: '', pendingReload: true });
       }
-      return $.evolve({ initialError: '', loadError: '', pendingReload: false }).run(
-        LoadPricingCommand.make({
-          query: $.props.query,
-          mode: 'full',
-          initialRevision: null,
-          initialRules: null,
-        }),
-      );
+      const next = $.evolve({ initialError: '', loadError: '', pendingReload: false });
+      return $.model.settings === null
+        ? next.run(LoadPricingCatalogCommand.make())
+        : next.run(
+            LoadUnresolvedPricingCommand.make({
+              query: $.props.query,
+              expectedRevision: $.model.settings.info.revision,
+              initialRules: null,
+            }),
+          );
     },
     ClickedRetryWrite: ($, { write }) => {
       const validateAlias = $.model.settings ? createAliasValidation($.model.settings.info) : undefined;
@@ -688,6 +739,36 @@ const PricingEditorBase = Html.component({
         );
       }
       return $.evolve({ success: '' }).run(SubmitPricingWriteCommand.make({ write, adminSecret: $.reads.adminSecret }));
+    },
+    LoadedCatalog: ($, { catalog, saveSnapshot }) => {
+      const acceptedSnapshot: SaveSnapshot = saveSnapshot ?? {
+        ...$.model.saveSnapshot,
+        rules: [...catalog.info.rules],
+      };
+      const saveState = fromSaveSnapshot(acceptedSnapshot);
+      const ruleFor = (rules: readonly PricingRule[] | undefined) =>
+        rules?.find((entry) => entry.model === $.model.draft.model);
+      const changed = !sameRule(ruleFor($.model.settings?.info.rules), ruleFor(catalog.info.rules));
+      let next: typeof PricingEditorModel.Type = {
+        ...$.model,
+        settings: catalog,
+        saveSnapshot: acceptedSnapshot,
+        initialError: '',
+        loadError: '',
+        pendingReload: false,
+      };
+      if (!next.editing && catalog.info.rules[0]?.model) {
+        next = { ...next, ...selectModelState(next, catalog.info.rules[0].model) };
+      } else if (next.editing && !next.dirty && changed && !saveState.failures.has(next.draft.model)) {
+        next = { ...next, ...selectModelState(next, next.draft.model) };
+      }
+      return $.set(next).run(
+        LoadUnresolvedPricingCommand.make({
+          query: $.props.query,
+          expectedRevision: catalog.info.revision,
+          initialRules: null,
+        }),
+      );
     },
     LoadedUnresolved: ($, { unresolved, saveSnapshot }) => {
       let next: typeof PricingEditorModel.Type = {
@@ -731,7 +812,10 @@ const PricingEditorBase = Html.component({
     },
     FailedLoad: ($, { message }) => $.evolve({ loadError: message, pendingReload: false }),
     IgnoredStaleLoad: ($) => $.model,
-    ReceivedSavesUpdate: ($, { snapshot, resultOk, resultInfo, resultWrite, failedWriteModel, settledIdle }) => {
+    ReceivedSavesUpdate: (
+      $,
+      { snapshot, resultOk, resultInfo, resultWrite, failedWriteModel, settledIdle, initialSync },
+    ) => {
       const saveState = fromSaveSnapshot(snapshot);
       let next: typeof PricingEditorModel.Type = { ...$.model, saveSnapshot: snapshot };
       if (resultOk === false && failedWriteModel !== null) {
@@ -749,17 +833,20 @@ const PricingEditorBase = Html.component({
           next = { ...next, success: resultWrite.type === 'set' ? 'Saved' : 'Reset to catalog pricing' };
         }
       }
-      const shouldReload = (settledIdle || (next.pendingReload && isIdle(saveState))) && !next.initialError;
+      const needsInitialLoad = initialSync && next.awaitingSaves && isIdle(saveState);
+      const shouldReload =
+        (settledIdle || needsInitialLoad || (next.pendingReload && isIdle(saveState))) && !next.initialError;
       if (shouldReload) {
-        next = { ...next, pendingReload: false };
-        return $.set(next).run(
-          LoadPricingCommand.make({
-            query: $.props.query,
-            mode: 'full',
-            initialRevision: null,
-            initialRules: null,
-          }),
-        );
+        next = { ...next, pendingReload: false, awaitingSaves: false };
+        return next.settings === null
+          ? $.set(next).run(LoadPricingCatalogCommand.make())
+          : $.set(next).run(
+              LoadUnresolvedPricingCommand.make({
+                query: $.props.query,
+                expectedRevision: next.settings.info.revision,
+                initialRules: null,
+              }),
+            );
       }
       return $.set(next);
     },
@@ -786,7 +873,7 @@ const PricingEditorBase = Html.component({
     const refreshFailure = saveState.failures.get(catalogKey);
     const otherFailure = [...saveState.failures].find(([key]) => key !== model.draft.model && key !== catalogKey);
 
-    const loading = h.isRunning(LoadPricingCommand);
+    const loading = h.isRunning(LoadPricingCatalogCommand) || h.isRunning(LoadUnresolvedPricingCommand);
     const error = model.initialError || model.loadError;
     const loadFailed = Boolean(error);
     const retryAction =
@@ -1206,7 +1293,12 @@ const PricingEditorBase = Html.component({
 
 export const PricingEditor = PricingEditorBase.pipe(
   Component.provide(
-    Layer.mergeAll(LoadPricingCommand.layer, SubmitPricingWriteCommand.layer, DiscardPricingModelCommand.layer),
+    Layer.mergeAll(
+      LoadPricingCatalogCommand.layer,
+      LoadUnresolvedPricingCommand.layer,
+      SubmitPricingWriteCommand.layer,
+      DiscardPricingModelCommand.layer,
+    ),
   ),
 );
 export { PricingFormLifecycle, WatchTargetOutsideClick };

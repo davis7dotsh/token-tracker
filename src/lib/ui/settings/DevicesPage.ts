@@ -88,19 +88,7 @@ const deviceChangesSubscription = () =>
         Effect.sync(() => {
           const changes = sharedDeviceChanges();
           if (!changes) return () => {};
-          const missed = changes.takeUnseen();
-          if (missed?.ok === false) {
-            Queue.offerUnsafe(
-              queue,
-              DevicesMessage.ReceivedDeviceChanges({
-                busyId: changes.state().inFlight?.device.id ?? '',
-                ok: false,
-                updatedDevice: null,
-                feedbackMessage: `${missedAction(missed.change)}. ${missed.message}`,
-              }),
-            );
-          }
-          return changes.subscribe((state, result?: DeviceChangeResult) => {
+          const unsubscribe = changes.subscribe((state, result?: DeviceChangeResult) => {
             Queue.offerUnsafe(
               queue,
               DevicesMessage.ReceivedDeviceChanges({
@@ -115,6 +103,18 @@ const deviceChangesSubscription = () =>
               }),
             );
           });
+          const currentBusy = changes.state().inFlight?.device.id ?? '';
+          const missed = changes.takeUnseen();
+          Queue.offerUnsafe(
+            queue,
+            DevicesMessage.ReceivedDeviceChanges({
+              busyId: currentBusy,
+              ok: missed?.ok === false ? false : null,
+              updatedDevice: null,
+              feedbackMessage: missed?.ok === false ? `${missedAction(missed.change)}. ${missed.message}` : null,
+            }),
+          );
+          return unsubscribe;
         }),
         (cleanup) => Effect.sync(cleanup),
       ),

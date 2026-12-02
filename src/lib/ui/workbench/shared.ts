@@ -14,16 +14,19 @@ export const LabelLookupSchema = Schema.Struct({
 });
 export type LabelLookup = typeof LabelLookupSchema.Type;
 
+const ownString = (record: Readonly<Record<string, string>>, key: string): string | undefined =>
+  Object.hasOwn(record, key) ? record[key] : undefined;
+
 export const makeLabeler =
   (lookup: LabelLookup) =>
   (g: Group, id: string): string =>
     g === 'devices'
-      ? (lookup.deviceNames[id] ?? (id === 'local' ? lookup.machine || 'This machine' : id))
+      ? (ownString(lookup.deviceNames, id) ?? (id === 'local' ? lookup.machine || 'This machine' : id))
       : g === 'projects'
-        ? (lookup.projectLabels[id] ?? projectLabel(id))
+        ? (ownString(lookup.projectLabels, id) ?? projectLabel(id))
         : g === 'models'
           ? modelLabel(id)
-          : (categoryNames[id] ?? id);
+          : (ownString(categoryNames, id) ?? id);
 
 export const FilterSelectionSchema = Schema.Struct({
   devices: Schema.optionalKey(Schema.Array(Schema.String)),

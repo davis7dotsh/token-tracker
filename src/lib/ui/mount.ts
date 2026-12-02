@@ -25,6 +25,7 @@ export const mountEffectUi = <Name extends string, Props, Model, Msg, Events, R,
   const scope = Scope.makeUnsafe();
   let root: Renderer.Root<Model, Msg, Props> | undefined;
   let pendingProps: Props | undefined;
+  let pendingMessages: Msg[] = [];
   let disposed = false;
   const fallbackNodes = [...container.childNodes];
   const restoreFallback = () => {
@@ -69,6 +70,14 @@ export const mountEffectUi = <Name extends string, Props, Model, Msg, Events, R,
             pendingProps = undefined;
             mounted.setProps(next);
           }
+          if (pendingMessages.length > 0) {
+            const queued = pendingMessages;
+            pendingMessages = [];
+            for (const msg of queued) {
+              if (disposed) break;
+              mounted.send(msg);
+            }
+          }
         }),
       ),
       Effect.catchCause((cause) =>
@@ -90,14 +99,16 @@ export const mountEffectUi = <Name extends string, Props, Model, Msg, Events, R,
       else pendingProps = props;
     },
     send(message: Msg) {
-      if (disposed || !root) return;
-      root.send(message);
+      if (disposed) return;
+      if (root) root.send(message);
+      else pendingMessages.push(message);
     },
     dispose() {
       if (disposed) return;
       disposed = true;
       root = undefined;
       pendingProps = undefined;
+      pendingMessages = [];
       void Effect.runPromise(
         Fiber.interrupt(fiber).pipe(
           Effect.andThen(Scope.close(scope, Exit.void)),

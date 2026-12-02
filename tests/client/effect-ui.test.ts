@@ -10,7 +10,9 @@ import type { PricingInfo, PricingRule } from '../../src/lib/shared/pricing';
 import type { PricingSettings } from '../../src/lib/shared/rpc';
 import { UsageViewCache } from '../../src/lib/ui/queries/usage';
 import { DashboardRpc, RpcError, type DashboardRpcShape } from '../../src/lib/ui/services/dashboard-rpc';
+import { DataPage } from '../../src/lib/ui/settings/DataPage';
 import { PricingEditor, PricingSavesService } from '../../src/lib/ui/settings/PricingEditor';
+import { makeLabeler } from '../../src/lib/ui/workbench/shared';
 import {
   makeWorkbenchServicesLayer,
   WorkbenchMessage,
@@ -64,18 +66,23 @@ const baseLayer = (rpc: DashboardRpcShape, saves = createPricingSaves(async () =
 
 const defaultQuery = { range: 'all' as const, timezone: 'UTC' };
 
-test('PricingEditor Retry recovers from an initial server-load failure', async () => {
-  let getPricingCalls = 0;
-  const recovered: PricingSettings = {
-    info: sampleInfo('rev-1', [{ model: 'custom-a', kind: 'alias', target: 'claude-opus-4-6' }]),
+test('PricingEditor Retry recovers from an initial server-load failure and keeps catalog editable if usage scan fails', async () => {
+  let catalogCalls = 0;
+  let unresolvedCalls = 0;
+  const recoveredCatalog = {
+    info: sampleInfo('rev-1', [{ model: 'custom-a', kind: 'alias' as const, target: 'claude-opus-4-6' }]),
     secretRequired: false,
-    unresolved: [],
   };
   const rpc = stubRpc({
-    getPricing: () =>
+    getPricingCatalog: () =>
       Effect.sync(() => {
-        getPricingCalls += 1;
-        return recovered;
+        catalogCalls += 1;
+        return recoveredCatalog;
+      }),
+    getUnresolvedPricing: () =>
+      Effect.suspend(() => {
+        unresolvedCalls += 1;
+        return Effect.fail(new RpcError({ message: 'Usage scan timed out' }));
       }),
   });
 
@@ -88,12 +95,15 @@ test('PricingEditor Retry recovers from an initial server-load failure', async (
       });
 
       yield* play.expect(HtmlLocator.role('alert')).toHaveText('Hub unavailable during SSR');
-      expect(getPricingCalls).toBe(0);
+      expect(catalogCalls).toBe(0);
 
       yield* play.click(HtmlLocator.role('button', { name: 'Retry' }));
-      expect(getPricingCalls).toBe(1);
+      expect(catalogCalls).toBe(1);
+      expect(unresolvedCalls).toBe(1);
+      // Even though getUnresolvedPricing failed, saved catalog rules are immediately editable!
       yield* play.expect(HtmlLocator.label('Model ID')).toHaveValue('custom-a');
       yield* play.expect(HtmlLocator.label('Actual model')).toHaveValue('claude-opus-4-6');
+      yield* play.expect(HtmlLocator.role('alert')).toHaveText('Usage scan timed out');
     }).pipe(Effect.scoped, Effect.provide(baseLayer(rpc))),
   );
 });
@@ -129,20 +139,20 @@ test('PricingEditor rebuilds a clean draft from accepted catalog rules on revisi
 });
 
 test('PricingEditor drops an in-flight catalog read that predates a newer write', async () => {
-  const gate = Deferred.makeUnsafe<PricingSettings>();
-  let getPricingCalls = 0;
+  const gate = Deferred.makeUnsafe<Omit<PricingSettings, 'unresolved'>>();
+  let catalogCalls = 0;
   const freshRules: PricingRule[] = [{ model: 'alias-m', kind: 'alias', target: 'new-target' }];
   const saves = createPricingSaves(async () => sampleInfo('rev-2', freshRules));
   const rpc = stubRpc({
-    getPricing: () => {
-      getPricingCalls += 1;
-      if (getPricingCalls === 1) return Deferred.await(gate);
+    getPricingCatalog: () => {
+      catalogCalls += 1;
+      if (catalogCalls === 1) return Deferred.await(gate);
       return Effect.succeed({
         info: sampleInfo('rev-2', freshRules),
         secretRequired: false,
-        unresolved: [],
       });
     },
+    getUnresolvedPricing: () => Effect.succeed({ revision: 'rev-2', unresolved: [] }),
   });
 
   await Effect.runPromise(
@@ -153,7 +163,7 @@ test('PricingEditor drops an in-flight catalog read that predates a newer write'
         query: defaultQuery,
       });
 
-      // While the initial getPricing (since = 0) is still in flight, a write settles (generation -> 1).
+      // While the initial getPricingCatalog (since = 0) is still in flight, a write settles (generation -> 1).
       saves.submit({ type: 'set', rule: { model: 'alias-m', kind: 'alias', target: 'new-target' } }, '');
       yield* Effect.sleep('20 millis');
 
@@ -161,7 +171,6 @@ test('PricingEditor drops an in-flight catalog read that predates a newer write'
       yield* Deferred.succeed(gate, {
         info: sampleInfo('rev-1', [{ model: 'alias-m', kind: 'alias', target: 'old-target' }]),
         secretRequired: false,
-        unresolved: [],
       });
       yield* Effect.sleep('20 millis');
 
@@ -323,12 +332,14 @@ test('PricingEditor Retry retries the displayed write error even when a subseque
     info: sampleInfo('rev-1', []),
     secretRequired: true,
   };
+  let unresolvedAttempts = 0;
   const rpc = stubRpc({
-    getUnresolvedPricing: () => Effect.succeed({ revision: 'rev-1', unresolved: [] }),
-    getPricing: () =>
+    getUnresolvedPricing: () =>
       Effect.suspend(() => {
+        unresolvedAttempts += 1;
+        if (unresolvedAttempts === 1) return Effect.succeed({ revision: 'rev-1', unresolved: [] });
         readAttempts += 1;
-        return Effect.fail(new RpcError({ message: 'Catalog reload failed' }));
+        return Effect.fail(new RpcError({ message: 'Unresolved reload failed' }));
       }),
   });
 
@@ -542,6 +553,85 @@ test('WorkbenchPage stale prefetch finishing after scope switch does not clobber
       play.root.send(WorkbenchMessage.TickedPoll());
       yield* TestHost.settle;
       expect(sixMonthBases).toEqual([undefined, 'v-6m']);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+});
+
+test('WorkbenchPage refreshes expired usage on tab visibility return and resets page on unchanged AppliedFilters', async () => {
+  let viewCalls = 0;
+  const navigated: string[] = [];
+  const rpc = stubRpc({
+    getUsageView: (_query, page) =>
+      Effect.sync(() => {
+        viewCalls += 1;
+        return { ...sampleView(`v${viewCalls}`), sessionCount: 50, sessionOffset: (page - 1) * 12 };
+      }),
+  });
+  const layer = Layer.mergeAll(
+    TestHost.layer(),
+    TestHtmlHost.layer(),
+    AtomRegistry.layer,
+    Layer.succeed(DashboardRpc, rpc),
+    Layer.succeed(UrlNavigator, {
+      navigate: (search) =>
+        Effect.sync(() => {
+          navigated.push(search);
+        }),
+    }),
+  );
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(WorkbenchPage, { passcodeEnabled: false });
+      expect(viewCalls).toBe(1);
+
+      // Default usageViewSize returns Infinity so page cache has no entry -> returning tab refreshes immediately.
+      play.root.send(WorkbenchMessage.ChangedVisibility({ visible: false }));
+      yield* TestHost.settle;
+      play.root.send(WorkbenchMessage.ChangedVisibility({ visible: true }));
+      yield* TestHost.settle;
+      expect(viewCalls).toBe(2);
+
+      // Navigate to page 3, then apply unchanged filters -> page resets to 1.
+      play.root.send(WorkbenchMessage.ChangedPopState({ url: parseWorkbenchUrl('?page=3') }));
+      yield* TestHost.settle;
+      play.root.send(WorkbenchMessage.AppliedFilters({ filters: {} }));
+      yield* TestHost.settle;
+      expect(navigated.at(-1)).toBe('');
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+});
+
+test('DataPage lets users toggle Cursor usage details and makeLabeler ignores prototype keys', async () => {
+  const label = makeLabeler({ machine: 'enceladus', deviceNames: {}, projectLabels: {} });
+  expect(label('devices', 'constructor')).toBe('constructor');
+  expect(label('projects', 'toString')).toBe('toString');
+  expect(label('devices', 'local')).toBe('enceladus');
+
+  const rpc = stubRpc({
+    getUsageInfo: () =>
+      Effect.succeed({
+        machine: 'enceladus',
+        pricing: { source: 'https://models.dev/api.json', method: 'catalog', updatedAt: '2026-10-01' },
+        sources: [],
+        warnings: [],
+      }),
+  });
+  const layer = Layer.mergeAll(
+    TestHost.layer(),
+    TestHtmlHost.layer(),
+    AtomRegistry.layer,
+    Layer.succeed(DashboardRpc, rpc),
+  );
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(DataPage, { cursorKeySaved: null, initialMessage: '' });
+      expect(play.root.model()?.cursorOpen).toBe(false);
+      yield* play.fire(Locator.tag('details'), 'toggle', { open: true });
+      expect(play.root.model()?.cursorOpen).toBe(true);
+      yield* play.fire(Locator.tag('details'), 'toggle', { open: false });
+      expect(play.root.model()?.cursorOpen).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 });

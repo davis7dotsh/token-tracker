@@ -1,5 +1,3 @@
-import { deserialize } from '$app/forms';
-import { goto } from '$app/navigation';
 import { Command, Component, UiSchema } from '@effect/ui';
 import { Html } from '@effect/ui/html';
 import { Effect, Layer, Option, Redacted, Schema } from 'effect';
@@ -13,6 +11,7 @@ const integer = new Intl.NumberFormat('en-US');
 
 const DataMessage = UiSchema.TaggedEnum({
   ClickedRetry: {},
+  ToggledCursorDetails: { open: Schema.Boolean },
   UpdatedCursorKey: { value: Schema.Redacted(Schema.String) },
   SubmittedCursorKey: {},
   CompletedCursorKey: { saved: Schema.Boolean, message: Schema.String },
@@ -40,6 +39,7 @@ const SaveCursorKeyCommand = Command.make(
         if (!contentType.includes('application/json')) {
           return DataMessage.CompletedCursorKey({ saved: false, message: 'Could not verify key. Try again.' });
         }
+        const { deserialize } = await import('$app/forms');
         const result = deserialize<Record<string, unknown>, Record<string, unknown>>(await response.text());
         if (result.type === 'success') {
           return DataMessage.CompletedCursorKey({
@@ -54,6 +54,7 @@ const SaveCursorKeyCommand = Command.make(
           });
         }
         if (result.type === 'redirect') {
+          const { goto } = await import('$app/navigation');
           await goto(result.location, { refreshAll: true });
           return Component.noop;
         }
@@ -81,6 +82,7 @@ const DataPageBase = Html.component({
   }),
   model: Schema.Struct({
     timezone: Schema.String,
+    cursorOpen: Schema.Boolean,
     cursorKey: Schema.Redacted(Schema.String),
     cursorKeySavedOverride: Schema.NullOr(Schema.Boolean),
     formMessage: Schema.String,
@@ -95,12 +97,14 @@ const DataPageBase = Html.component({
 }).make({
   init: ({ props }) => ({
     timezone: typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : 'UTC',
+    cursorOpen: props.cursorKeySaved !== null,
     cursorKey: Redacted.make(''),
     cursorKeySavedOverride: null,
     formMessage: props.initialMessage,
   }),
   update: {
     ClickedRetry: ($) => $.run(RetryUsageInfoCommand.make()),
+    ToggledCursorDetails: ($, { open }) => $.evolve({ cursorOpen: open }),
     UpdatedCursorKey: ($, { value }) => $.evolve({ cursorKey: value }),
     SubmittedCursorKey: ($) => {
       const raw = Redacted.value($.model.cursorKey).trim();
@@ -157,7 +161,8 @@ const DataPageBase = Html.component({
       h.details
         .id('cursor')
         .class('cursor-setup')
-        .open(cursorKeySaved !== null)
+        .open(model.cursorOpen)
+        .on('toggle', ({ open }) => DataMessage.ToggledCursorDetails({ open }))
         .children(
           h.summary('Cursor usage'),
           cursorKeySaved !== null &&
