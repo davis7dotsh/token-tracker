@@ -639,7 +639,9 @@ test('DataPage lets users toggle Cursor usage details and makeLabeler ignores pr
 test('WorkbenchPage hover+focus deduplicates page prefetch and bucket reconciliation retires stale prefetches', async () => {
   const page2Gate = Deferred.makeUnsafe<DashboardView>();
   let page2Starts = 0;
+  let page2V2Starts = 0;
   let page2Aborts = 0;
+  let bucketAttempts = 0;
   let viewRev = 'v1';
 
   const rpc = stubRpc({
@@ -654,9 +656,16 @@ test('WorkbenchPage hover+focus deduplicates page prefetch and bucket reconcilia
           ),
         );
       }
+      if (page === 2 && viewRev === 'v2') {
+        page2V2Starts += 1;
+      }
       return Effect.succeed({ ...sampleView(viewRev), sessionCount: 50, sessionOffset: (page - 1) * 12 });
     },
     getUsageBucket: (_query, bucket) => {
+      bucketAttempts += 1;
+      if (bucketAttempts === 1) {
+        return Effect.fail(new RpcError({ message: 'Transient bucket error' }));
+      }
       viewRev = 'v2';
       return Effect.succeed(sampleBucket(bucket, 'v2'));
     },
@@ -685,14 +694,22 @@ test('WorkbenchPage hover+focus deduplicates page prefetch and bucket reconcilia
       expect(page2Starts).toBe(1);
       expect(page2Aborts).toBe(0);
 
-      // Bucket reconciliation refreshes view to v2 -> retires the stale v1 prefetch!
+      // Select bucket -> fails transiently on attempt 1 (viewRev stays v1).
       yield* play.click(HtmlLocator.role('button', { name: /Oct 3/ }));
+      expect(bucketAttempts).toBe(1);
+
+      // Manual Refresh retries the failed bucket even when viewRevision was unchanged,
+      // and bucket reconciliation to v2 retires the stale v1 prefetch!
+      play.root.send(WorkbenchMessage.ClickedRefresh());
+      yield* TestHost.settle;
+      expect(bucketAttempts).toBeGreaterThanOrEqual(2);
       expect(page2Aborts).toBe(1);
 
       // Navigating to page 2 must NOT serve stale v1 from cache; it fetches fresh v2!
       play.root.send(WorkbenchMessage.ClickedPage({ page: 2 }));
       yield* TestHost.settle;
       expect(page2Starts).toBe(1);
+      expect(page2V2Starts).toBe(1);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 });

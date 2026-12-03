@@ -50,6 +50,7 @@ import {
   GetUsageBucket,
   GetUsageFilters,
   GetUsageView,
+  UsageBucketTag,
   UsageViewCache,
   UsageViewTag,
 } from '../queries/usage';
@@ -274,7 +275,8 @@ class ExportSessionsCommand extends Command.Service<ExportSessionsCommand>()('wo
 }
 
 class RefreshUsageCommand extends Command.Service<RefreshUsageCommand>()('workbench/RefreshUsage', {
-  invalidates: () => [UsageViewTag],
+  args: { includeBucket: Schema.Boolean },
+  invalidates: ({ includeBucket }) => (includeBucket ? [UsageViewTag, UsageBucketTag] : [UsageViewTag]),
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -490,10 +492,10 @@ const WorkbenchContentBase = Html.component({
       const url = applyWorkbenchPatch($.model.url, { metric });
       return $.evolve({ url }).run(SyncBrowserUrl.make({ search: serializeWorkbenchSearch(url), push: false }));
     },
-    ClickedRefresh: ($) => $.evolve({ exportError: '' }).run(RefreshUsageCommand.make()),
+    ClickedRefresh: ($) => $.evolve({ exportError: '' }).run(RefreshUsageCommand.make({ includeBucket: true })),
     TickedPoll: ($) => {
       if (!$.model.visible || $.model.overlay !== null || $.queries.view.waiting) return $.model;
-      return $.run(RefreshUsageCommand.make());
+      return $.run(RefreshUsageCommand.make({ includeBucket: AsyncResult.isFailure($.queries.bucket) }));
     },
     ChangedVisibility: ($, { visible }) => {
       const returning = !$.model.visible && visible;
@@ -658,12 +660,14 @@ const WorkbenchContentBase = Html.component({
       if (serializeWorkbenchSearch(url) === serializeWorkbenchSearch($.model.url)) return $.model;
       const prevScope = usageScopeKey(deriveQuery($.model.url, $.model.defaultRange, $.model.timezone, $.model.hidden));
       const nextScope = usageScopeKey(deriveQuery(url, $.model.defaultRange, $.model.timezone, $.model.hidden));
+      const sortChanged = $.model.url.sort !== url.sort || $.model.url.order !== url.order;
       if (prevScope !== nextScope) {
         return $.evolve({ url, overlay: null, exportError: '', pendingBucketRevision: '' })
           .run(Command.interrupt(ExportSessionsCommand))
           .run(CancelPrefetchCommand.make());
       }
-      return $.evolve({ url, pendingBucketRevision: '' });
+      const step = $.evolve({ url, pendingBucketRevision: '' });
+      return sortChanged ? step.run(CancelPrefetchCommand.make()) : step;
     },
     SyncedView: ($, { view }) => {
       const query = deriveQuery($.model.url, $.model.defaultRange, $.model.timezone, $.model.hidden);
