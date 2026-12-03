@@ -1,6 +1,6 @@
 import type { DurableObjectStorage } from '@cloudflare/workers-types';
 import { SqliteClient } from '@effect/sql-sqlite-do';
-import * as Cloudflare from 'alchemy/Cloudflare';
+import * as Cloudflare from '@alchemy.run/cloudflare';
 import { Config, Context, Effect, Layer, Redacted, Scheduler, Schema } from 'effect';
 import { HttpServerRequest, toWeb } from 'effect/http/HttpServerRequest';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
