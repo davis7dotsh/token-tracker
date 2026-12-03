@@ -25,7 +25,7 @@
     navMount = nav;
     return () => {
       navMount = undefined;
-      clearSharedAdminSecret();
+      queueMicrotask(clearSharedAdminSecret);
       nav.dispose();
       topbar.dispose();
     };

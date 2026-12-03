@@ -635,3 +635,64 @@ test('DataPage lets users toggle Cursor usage details and makeLabeler ignores pr
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 });
+
+test('WorkbenchPage hover+focus deduplicates page prefetch and bucket reconciliation retires stale prefetches', async () => {
+  const page2Gate = Deferred.makeUnsafe<DashboardView>();
+  let page2Starts = 0;
+  let page2Aborts = 0;
+  let viewRev = 'v1';
+
+  const rpc = stubRpc({
+    getUsageView: (_query, page) => {
+      if (page === 2 && viewRev === 'v1') {
+        page2Starts += 1;
+        return Deferred.await(page2Gate).pipe(
+          Effect.onInterrupt(() =>
+            Effect.sync(() => {
+              page2Aborts += 1;
+            }),
+          ),
+        );
+      }
+      return Effect.succeed({ ...sampleView(viewRev), sessionCount: 50, sessionOffset: (page - 1) * 12 });
+    },
+    getUsageBucket: (_query, bucket) => {
+      viewRev = 'v2';
+      return Effect.succeed(sampleBucket(bucket, 'v2'));
+    },
+  });
+
+  const layer = Layer.mergeAll(
+    TestHost.layer(),
+    TestHtmlHost.layer(),
+    AtomRegistry.layer,
+    Layer.succeed(DashboardRpc, rpc),
+    Layer.succeed(UrlNavigator, { navigate: () => Effect.void }),
+  );
+  const MeasuredWorkbench = WorkbenchPageNoDeps.pipe(
+    Component.provide(makeWorkbenchServicesLayer(UsageViewCache.make(() => 1024))),
+  );
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(MeasuredWorkbench, { passcodeEnabled: false });
+
+      // Hover + focus on Next page must NOT abort or restart the in-flight page-2 prefetch.
+      play.root.send(WorkbenchMessage.WarmedPage({ page: 2 }));
+      yield* TestHost.settle;
+      play.root.send(WorkbenchMessage.WarmedPage({ page: 2 }));
+      yield* TestHost.settle;
+      expect(page2Starts).toBe(1);
+      expect(page2Aborts).toBe(0);
+
+      // Bucket reconciliation refreshes view to v2 -> retires the stale v1 prefetch!
+      yield* play.click(HtmlLocator.role('button', { name: /Oct 3/ }));
+      expect(page2Aborts).toBe(1);
+
+      // Navigating to page 2 must NOT serve stale v1 from cache; it fetches fresh v2!
+      play.root.send(WorkbenchMessage.ClickedPage({ page: 2 }));
+      yield* TestHost.settle;
+      expect(page2Starts).toBe(1);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+});

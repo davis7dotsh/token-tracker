@@ -172,7 +172,7 @@ const computeTrendUncached = (props: TrendProps) => {
     name: row.name,
     row,
     text: label(group, row.name) + (suffixes?.has(row.name) ? ` · ${suffixes.get(row.name)}` : ''),
-    color: colors[row.name] ?? neutral,
+    color: Object.hasOwn(colors, row.name) ? colors[row.name]! : neutral,
   }));
   const other = { name: null as string | null, row: undefined, text: 'Other', color: neutral };
   const series = dimension.totalCount > top.length ? [...top, other] : top;
@@ -232,8 +232,8 @@ const computeTrendUncached = (props: TrendProps) => {
 };
 
 type ComputedTrend = ReturnType<typeof computeTrendUncached>;
-let lastTrendProps: TrendProps | undefined;
-let lastTrendResult: ComputedTrend | undefined;
+// Keyed weakly by the DashboardView object so leaving the workbench releases the view and chart arrays.
+const trendCache = new WeakMap<DashboardView, { readonly props: TrendProps; readonly result: ComputedTrend }>();
 
 const sameTrendProps = (a: TrendProps, b: TrendProps) =>
   a.data === b.data &&
@@ -247,12 +247,12 @@ const sameTrendProps = (a: TrendProps, b: TrendProps) =>
 
 // Memoize across subscriptions + view + 60fps animation frames when props are unchanged.
 const computeTrend = (props: TrendProps): ComputedTrend => {
-  if (lastTrendProps && lastTrendResult && sameTrendProps(lastTrendProps, props)) {
-    return lastTrendResult;
+  const cached = trendCache.get(props.data);
+  if (cached && sameTrendProps(cached.props, props)) {
+    return cached.result;
   }
   const result = computeTrendUncached(props);
-  lastTrendProps = props;
-  lastTrendResult = result;
+  trendCache.set(props.data, { props, result });
   return result;
 };
 

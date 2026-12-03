@@ -57,7 +57,10 @@ const SubmitLoginCommand = Command.make(
 
 export const LoginPage = Html.component({
   name: 'LoginPage',
-  props: Schema.Struct({ initialMessage: Schema.String }),
+  props: Schema.Struct({
+    initialMessage: Schema.String,
+    initialPasscode: Schema.optionalKey(Schema.Redacted(Schema.String)),
+  }),
   model: Schema.Struct({
     passcode: Schema.Redacted(Schema.String),
     message: Schema.String,
@@ -65,7 +68,7 @@ export const LoginPage = Html.component({
   message: LoginMessage,
 }).make({
   init: ({ props }) => ({
-    passcode: Redacted.make(''),
+    passcode: props.initialPasscode ?? Redacted.make(''),
     message: props.initialMessage,
   }),
   update: {

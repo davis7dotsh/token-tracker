@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Layer } from 'effect';
+  import { Layer, Redacted } from 'effect';
   import { onMount } from 'svelte';
   import { mountEffectUi } from '#lib/ui/mount';
   import { LoginPage } from '#lib/ui/login/LoginPage';
@@ -9,9 +9,17 @@
   let container: HTMLDivElement;
 
   onMount(() => {
-    const mounted = mountEffectUi(container, LoginPage, { initialMessage: form?.message ?? '' }, Layer.empty, {
-      key: 'login',
-    });
+    const prefill = container.querySelector<HTMLInputElement>('#passcode')?.value ?? '';
+    const mounted = mountEffectUi(
+      container,
+      LoginPage,
+      {
+        initialMessage: form?.message ?? '',
+        ...(prefill ? { initialPasscode: Redacted.make(prefill) } : {}),
+      },
+      Layer.empty,
+      { key: 'login' },
+    );
     return () => mounted.dispose();
   });
 </script>

@@ -79,6 +79,7 @@ const DataPageBase = Html.component({
   props: Schema.Struct({
     cursorKeySaved: Schema.NullOr(Schema.Boolean),
     initialMessage: Schema.String,
+    initialCursorKey: Schema.optionalKey(Schema.Redacted(Schema.String)),
   }),
   model: Schema.Struct({
     timezone: Schema.String,
@@ -98,7 +99,7 @@ const DataPageBase = Html.component({
   init: ({ props }) => ({
     timezone: typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : 'UTC',
     cursorOpen: props.cursorKeySaved !== null,
-    cursorKey: Redacted.make(''),
+    cursorKey: props.initialCursorKey ?? Redacted.make(''),
     cursorKeySavedOverride: null,
     formMessage: props.initialMessage,
   }),
@@ -230,7 +231,7 @@ const DataPageBase = Html.component({
                             .class('category-swatch')
                             .style({ background: seriesColor(source.harness, 'harnesses') })
                             .attr('aria-hidden', 'true'),
-                          ` ${categoryNames[source.harness] ?? source.harness}`,
+                          ` ${Object.hasOwn(categoryNames, source.harness) ? categoryNames[source.harness]! : source.harness}`,
                         ),
                         h.span.class('source-status', source.status).children(source.status),
                       ),

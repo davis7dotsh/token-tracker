@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Redacted } from 'effect';
   import { onMount } from 'svelte';
   import { mountEffectUi } from '#lib/ui/mount';
   import { DashboardRpc } from '#lib/ui/services/dashboard-rpc';
@@ -9,10 +10,15 @@
   let container: HTMLDivElement;
 
   onMount(() => {
+    const prefill = container.querySelector<HTMLInputElement>('#cursor-key')?.value ?? '';
     const mounted = mountEffectUi(
       container,
       DataPage,
-      { cursorKeySaved: data.cursorKeySaved, initialMessage: form?.message ?? '' },
+      {
+        cursorKeySaved: data.cursorKeySaved,
+        initialMessage: form?.message ?? '',
+        ...(prefill ? { initialCursorKey: Redacted.make(prefill) } : {}),
+      },
       DashboardRpc.layer(),
       { key: 'settings-data' },
     );

@@ -50,7 +50,6 @@ import {
   GetUsageBucket,
   GetUsageFilters,
   GetUsageView,
-  UsageBucketTag,
   UsageViewCache,
   UsageViewTag,
 } from '../queries/usage';
@@ -275,12 +274,12 @@ class ExportSessionsCommand extends Command.Service<ExportSessionsCommand>()('wo
 }
 
 class RefreshUsageCommand extends Command.Service<RefreshUsageCommand>()('workbench/RefreshUsage', {
-  invalidates: () => [UsageViewTag, UsageBucketTag],
+  invalidates: () => [UsageViewTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const viewCache = yield* UsageViewCache;
-      return () => Effect.sync(() => viewCache.invalidatePages());
+      return () => viewCache.invalidatePages();
     }),
   );
 }
@@ -291,7 +290,16 @@ class RefreshViewOnlyCommand extends Command.Service<RefreshViewOnlyCommand>()('
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const viewCache = yield* UsageViewCache;
-      return () => Effect.sync(() => viewCache.invalidatePages());
+      return () => viewCache.invalidatePages();
+    }),
+  );
+}
+
+class CancelPrefetchCommand extends Command.Service<CancelPrefetchCommand>()('workbench/CancelPrefetch', {}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const viewCache = yield* UsageViewCache;
+      return () => viewCache.cancelPrefetch();
     }),
   );
 }
@@ -330,16 +338,14 @@ class RefreshIfExpiredCommand extends Command.Service<RefreshIfExpiredCommand>()
       return ({ pageKey: key }) =>
         Effect.gen(function* () {
           if (viewCache.getPage(key)) return;
-          viewCache.invalidatePages();
+          yield* viewCache.invalidatePages();
           yield* GetUsageView.invalidate();
-          yield* GetUsageBucket.invalidate();
         });
     }),
   );
 }
 
 class PrefetchPageCommand extends Command.Service<PrefetchPageCommand>()('workbench/PrefetchPage', {
-  mode: 'switch',
   args: {
     query: UsageQuery,
     page: Schema.Number,
@@ -356,9 +362,7 @@ class PrefetchPageCommand extends Command.Service<PrefetchPageCommand>()('workbe
         if (viewCache.getPage(key)) return Effect.void;
         const base = viewCache.getBase(scopeSortKey, key);
         const started = new Date();
-        return viewCache.prefetch(
-          key,
-          started,
+        return viewCache.prefetch(key, started, () =>
           rpc.getUsageView(query, page, base, isDefaultSessionSort(sort) ? undefined : sort),
         );
       };
@@ -478,7 +482,7 @@ const WorkbenchContentBase = Html.component({
       const url = applyWorkbenchPatch($.model.url, { range, day: '', page: 1 });
       return $.evolve({ url, overlay: null, exportError: '', pendingBucketRevision: '' })
         .run(Command.interrupt(ExportSessionsCommand))
-        .run(Command.interrupt(PrefetchPageCommand))
+        .run(CancelPrefetchCommand.make())
         .run(SyncBrowserUrl.make({ search: serializeWorkbenchSearch(url), push: true }));
     },
     ClickedMetric: ($, { metric }) => {
@@ -486,12 +490,10 @@ const WorkbenchContentBase = Html.component({
       const url = applyWorkbenchPatch($.model.url, { metric });
       return $.evolve({ url }).run(SyncBrowserUrl.make({ search: serializeWorkbenchSearch(url), push: false }));
     },
-    ClickedRefresh: ($) =>
-      $.evolve({ exportError: '' }).run(Command.interrupt(PrefetchPageCommand)).run(RefreshUsageCommand.make()),
+    ClickedRefresh: ($) => $.evolve({ exportError: '' }).run(RefreshUsageCommand.make()),
     TickedPoll: ($) => {
-      if (typeof document !== 'undefined' && document.hidden) return $.model;
-      if ($.model.overlay !== null || $.queries.view.waiting) return $.model;
-      return $.run(Command.interrupt(PrefetchPageCommand)).run(RefreshUsageCommand.make());
+      if (!$.model.visible || $.model.overlay !== null || $.queries.view.waiting) return $.model;
+      return $.run(RefreshUsageCommand.make());
     },
     ChangedVisibility: ($, { visible }) => {
       const returning = !$.model.visible && visible;
@@ -499,9 +501,7 @@ const WorkbenchContentBase = Html.component({
       if (!returning || $.model.overlay !== null || $.queries.view.waiting) return step;
       const query = deriveQuery($.model.url, $.model.defaultRange, $.model.timezone, $.model.hidden);
       const key = `${usageScopeKey(query)}:${$.model.url.sort}:${$.model.url.order}:${$.model.url.page}`;
-      return $.evolve({ visible })
-        .run(Command.interrupt(PrefetchPageCommand))
-        .run(RefreshIfExpiredCommand.make({ pageKey: key }));
+      return $.evolve({ visible }).run(RefreshIfExpiredCommand.make({ pageKey: key }));
     },
     ClickedOpenPalette: ($, { group }) => {
       const view = Option.getOrUndefined(AsyncResult.value($.queries.view));
@@ -522,7 +522,7 @@ const WorkbenchContentBase = Html.component({
       const step = scopeChanged
         ? $.evolve({ url, overlay: null, exportError: '', pendingBucketRevision: '' })
             .run(Command.interrupt(ExportSessionsCommand))
-            .run(Command.interrupt(PrefetchPageCommand))
+            .run(CancelPrefetchCommand.make())
             .run(SyncBrowserUrl.make({ search: serializeWorkbenchSearch(url), push: true }))
         : urlChanged
           ? $.evolve({ url, overlay: null }).run(
@@ -541,7 +541,7 @@ const WorkbenchContentBase = Html.component({
       const url = applyWorkbenchPatch($.model.url, filterPatch(nextFilters));
       return $.evolve({ url, overlay: null, exportError: '', pendingBucketRevision: '' })
         .run(Command.interrupt(ExportSessionsCommand))
-        .run(Command.interrupt(PrefetchPageCommand))
+        .run(CancelPrefetchCommand.make())
         .run(SyncBrowserUrl.make({ search: serializeWorkbenchSearch(url), push: true }));
     },
     SelectedOnlyFilter: ($, { group, value }) => {
@@ -553,7 +553,7 @@ const WorkbenchContentBase = Html.component({
       const url = applyWorkbenchPatch($.model.url, filterPatch(nextFilters));
       return $.evolve({ url, overlay: null, exportError: '', pendingBucketRevision: '' })
         .run(Command.interrupt(ExportSessionsCommand))
-        .run(Command.interrupt(PrefetchPageCommand))
+        .run(CancelPrefetchCommand.make())
         .run(SyncBrowserUrl.make({ search: serializeWorkbenchSearch(url), push: true }));
     },
     SelectedDay: ($, { key }) => {
@@ -577,7 +577,7 @@ const WorkbenchContentBase = Html.component({
       const order = $.model.url.sort === by ? ($.model.url.order === 'asc' ? 'desc' : 'asc') : initialOrder(by);
       const url = applyWorkbenchPatch($.model.url, { sort: by, order, page: 1 });
       return $.evolve({ url, exportError: '' })
-        .run(Command.interrupt(PrefetchPageCommand))
+        .run(CancelPrefetchCommand.make())
         .run(SyncBrowserUrl.make({ search: serializeWorkbenchSearch(url), push: false }));
     },
     ClickedPage: ($, { page }) => {
@@ -661,7 +661,7 @@ const WorkbenchContentBase = Html.component({
       if (prevScope !== nextScope) {
         return $.evolve({ url, overlay: null, exportError: '', pendingBucketRevision: '' })
           .run(Command.interrupt(ExportSessionsCommand))
-          .run(Command.interrupt(PrefetchPageCommand));
+          .run(CancelPrefetchCommand.make());
       }
       return $.evolve({ url, pendingBucketRevision: '' });
     },
@@ -1197,6 +1197,7 @@ export const makeWorkbenchServicesLayer = (cacheLayer: Layer.Layer<UsageViewCach
     RefreshUsageCommand.layer,
     RefreshViewOnlyCommand.layer,
     RefreshIfExpiredCommand.layer,
+    CancelPrefetchCommand.layer,
     RecordActiveViewCommand.layer,
     RefreshFiltersCommand.layer,
     SyncBrowserUrl.layer,

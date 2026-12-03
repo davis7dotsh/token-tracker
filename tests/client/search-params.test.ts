@@ -84,3 +84,11 @@ test('JSON-encoded hidden projects and explicit empty excludedProjects round-tri
   expect(explicitNone.excludedProjects).toBe('');
   expect(serializeWorkbenchSearch(explicitNone)).toBe('?excludedProjects=');
 });
+
+test('unrelated repeated URL parameters survive workbench control updates', () => {
+  const parsed = parseWorkbenchUrl('?tag=a&tag=b&metric=tokens');
+  const updated = applyWorkbenchPatch(parsed, { metric: 'cost' });
+  expect(serializeWorkbenchSearch(updated)).toBe('?tag=a&tag=b&metric=cost');
+  const reset = applyWorkbenchPatch(updated, { metric: 'tokens' });
+  expect(serializeWorkbenchSearch(reset)).toBe('?tag=a&tag=b');
+});

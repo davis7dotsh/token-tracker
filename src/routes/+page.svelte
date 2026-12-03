@@ -55,6 +55,9 @@
             ><path d="M2 16h5v10H2zM11 9h5v17h-5zM20 2h5v24h-5z" /></svg
           ><span>Token tracker<b>.</b></span></a
         >
+        <div class="mast-tools">
+          <a href="/settings" aria-label="Settings">Settings</a>
+        </div>
       </div>
     </header>
     <main class="wb-wrap wb-main">

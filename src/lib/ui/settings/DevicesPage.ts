@@ -204,7 +204,9 @@ const DevicesPageBase = Html.component({
     const devicesResult = h.queries.devices;
     const accessResult = h.queries.access;
     const rawDevices = Option.getOrUndefined(AsyncResult.value(devicesResult));
-    const devices = rawDevices?.map((d) => model.patchedDevices[d.id] ?? d);
+    const devices = rawDevices?.map((d) =>
+      Object.hasOwn(model.patchedDevices, d.id) ? model.patchedDevices[d.id]! : d,
+    );
     const access = Option.getOrUndefined(AsyncResult.value(accessResult));
     const loading =
       AsyncResult.isInitial(devicesResult) ||

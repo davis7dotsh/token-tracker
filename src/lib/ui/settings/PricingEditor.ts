@@ -89,11 +89,11 @@ const fromRuleToDraft = (model: string, rule?: PricingRule): SerializedDraft => 
     target: d.target,
     nickname: d.nickname,
     rates: {
-      input: d.rates.input === null ? '' : String(d.rates.input),
-      output: d.rates.output === null ? '' : String(d.rates.output),
-      cacheRead: d.rates.cacheRead === null ? '' : String(d.rates.cacheRead),
-      cacheWrite: d.rates.cacheWrite === null ? '' : String(d.rates.cacheWrite),
-      cacheWrite1h: d.rates.cacheWrite1h === null ? '' : String(d.rates.cacheWrite1h),
+      input: d.rates.input == null ? '' : String(d.rates.input),
+      output: d.rates.output == null ? '' : String(d.rates.output),
+      cacheRead: d.rates.cacheRead == null ? '' : String(d.rates.cacheRead),
+      cacheWrite: d.rates.cacheWrite == null ? '' : String(d.rates.cacheWrite),
+      cacheWrite1h: d.rates.cacheWrite1h == null ? '' : String(d.rates.cacheWrite1h),
     },
   };
 };

@@ -1,5 +1,5 @@
 import { Query } from '@effect/ui';
-import { Context, Deferred, Effect, Exit, Layer, Schema } from 'effect';
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Schema, Scope } from 'effect';
 import { usageViewSize } from '#lib/client/dashboard-rpc';
 import { makeWorkbenchCache, usageScopeKey } from '#lib/client/workbench-cache';
 import {
@@ -11,29 +11,16 @@ import {
   UsageInfo,
   UsageQuery,
 } from '#lib/shared/domain';
-import { PricingInfo } from '#lib/shared/pricing';
-import { AdminAccess, HubInfo, PricingSettings } from '#lib/shared/rpc';
+import { AdminAccess, HubInfo } from '#lib/shared/rpc';
 import { isDefaultSessionSort } from '#lib/shared/session-sort';
 import { DashboardRpc, RpcError } from '../services/dashboard-rpc';
 
 export const UsageViewTag = Query.Tag('usage/view');
 export const UsageBucketTag = Query.Tag('usage/bucket');
-export const UsageFiltersTag = Query.Tag('usage/filters');
 export const DevicesTag = Query.Tag('usage/devices');
 export const AdminAccessTag = Query.Tag('settings/adminAccess');
-export const PricingTag = Query.Tag('settings/pricing');
 export const HubInfoTag = Query.Tag('settings/hubInfo');
 export const UsageInfoTag = Query.Tag('settings/usageInfo');
-
-const PricingCatalogSchema = Schema.Struct({
-  info: PricingInfo,
-  secretRequired: Schema.Boolean,
-});
-
-const UnresolvedPricingSchema = Schema.Struct({
-  revision: Schema.String,
-  unresolved: PricingSettings.fields.unresolved,
-});
 
 const currentUrlDay = (): string | undefined => {
   if (typeof window === 'undefined') return undefined;
@@ -45,11 +32,12 @@ export interface UsageViewCacheShape {
   readonly getBase: (scopeSortKey: string, pageKey: string, now?: Date) => DashboardView | undefined;
   readonly putPage: (pageKey: string, view: DashboardView, started: Date) => void;
   readonly setActive: (scopeSortKey: string, view: DashboardView) => void;
-  readonly invalidatePages: () => void;
+  readonly invalidatePages: () => Effect.Effect<void>;
+  readonly cancelPrefetch: () => Effect.Effect<void>;
   readonly prefetch: (
     pageKey: string,
     started: Date,
-    run: Effect.Effect<DashboardView, RpcError>,
+    run: () => Effect.Effect<DashboardView, RpcError>,
   ) => Effect.Effect<void>;
   readonly awaitPrefetch: (pageKey: string) => Effect.Effect<DashboardView | undefined>;
 }
@@ -57,58 +45,94 @@ export interface UsageViewCacheShape {
 /**
  * Per-workbench view cache enforcing the 8-page / 8 MiB / 60s budget on reusable
  * pages while retaining ONLY the currently displayed view as a delta revision base
- * past the 60s page TTL (so minute polls still issue GetUsageViewUpdate and stale
- * prefetches can never overwrite the active scope's base or retain oversized views).
- * Also coordinates a single cancelable speculative prefetch that navigation can join.
+ * past the 60s page TTL. Coordinates a single cancelable speculative prefetch:
+ * - Repeating a warm for the same in-flight page key is a no-op (no abort/restart).
+ * - Warming a different page or invalidating/changing scope interrupts the prior prefetch
+ *   and bumps generation so stale prefetches can never populate the cache.
+ * - Navigating to an in-flight prefetched page joins its Deferred without a duplicate RPC.
  */
 export class UsageViewCache extends Context.Service<UsageViewCache, UsageViewCacheShape>()('usage/UsageViewCache') {
   static readonly make = (weight: (value: DashboardView) => number = usageViewSize) =>
-    Layer.sync(this, () => {
-      const pages = makeWorkbenchCache<DashboardView>(weight);
-      let activeBase: { readonly key: string; readonly view: DashboardView } | undefined;
-      let inFlight:
-        | { readonly key: string; readonly deferred: Deferred.Deferred<DashboardView | undefined> }
-        | undefined;
-      return {
-        getPage: (pageKey, now) => pages.get(pageKey, now),
-        getBase: (scopeSortKey, pageKey, now) =>
-          pages.get(pageKey, now) ?? (activeBase?.key === scopeSortKey ? activeBase.view : undefined),
-        putPage: (pageKey, view, started) => {
-          pages.put(pageKey, view, started);
-        },
-        setActive: (scopeSortKey, view) => {
-          activeBase = { key: scopeSortKey, view };
-        },
-        invalidatePages: () => {
+    Layer.effect(
+      this,
+      Effect.gen(function* () {
+        const scope = yield* Scope.Scope;
+        const pages = makeWorkbenchCache<DashboardView>(weight);
+        let activeBase: { readonly key: string; readonly view: DashboardView } | undefined;
+        let generation = 0;
+        let inFlight:
+          | {
+              readonly key: string;
+              readonly generation: number;
+              readonly deferred: Deferred.Deferred<DashboardView | undefined>;
+              readonly fiber: Fiber.Fiber<void>;
+            }
+          | undefined;
+
+        const cancelPrefetch = Effect.gen(function* () {
+          const current = inFlight;
+          if (!current) return;
+          inFlight = undefined;
+          yield* Fiber.interrupt(current.fiber);
+          yield* Deferred.succeed(current.deferred, undefined);
+        });
+
+        const invalidatePages = Effect.gen(function* () {
+          generation += 1;
           pages.clear();
-        },
-        prefetch: (pageKey, started, run) =>
-          Effect.suspend(() => {
-            if (pages.get(pageKey)) return Effect.void;
-            if (inFlight?.key === pageKey) return Deferred.await(inFlight.deferred).pipe(Effect.asVoid);
-            const deferred = Deferred.makeUnsafe<DashboardView | undefined>();
-            const entry = { key: pageKey, deferred };
-            inFlight = entry;
-            return run.pipe(
-              Effect.tap((view) =>
-                Effect.sync(() => {
-                  pages.put(pageKey, view, started);
-                }),
-              ),
-              Effect.onExit((exit) =>
-                Effect.sync(() => {
-                  if (inFlight === entry) inFlight = undefined;
-                }).pipe(Effect.andThen(Deferred.succeed(deferred, Exit.isSuccess(exit) ? exit.value : undefined))),
-              ),
-              Effect.ignore,
-            );
-          }),
-        awaitPrefetch: (pageKey) =>
-          Effect.suspend(() =>
-            inFlight?.key === pageKey ? Deferred.await(inFlight.deferred) : Effect.succeed(undefined),
-          ),
-      };
-    });
+          yield* cancelPrefetch;
+        });
+
+        return {
+          getPage: (pageKey, now) => pages.get(pageKey, now),
+          getBase: (scopeSortKey, pageKey, now) =>
+            pages.get(pageKey, now) ?? (activeBase?.key === scopeSortKey ? activeBase.view : undefined),
+          putPage: (pageKey, view, started) => {
+            pages.put(pageKey, view, started);
+          },
+          setActive: (scopeSortKey, view) => {
+            activeBase = { key: scopeSortKey, view };
+          },
+          invalidatePages: () => invalidatePages,
+          cancelPrefetch: () => cancelPrefetch,
+          prefetch: (pageKey, started, run) =>
+            Effect.gen(function* () {
+              if (pages.get(pageKey)) return;
+              if (inFlight?.key === pageKey && inFlight.generation === generation) return;
+              yield* cancelPrefetch;
+              const myGen = generation;
+              const deferred = Deferred.makeUnsafe<DashboardView | undefined>();
+              const task = run().pipe(
+                Effect.tap((view) =>
+                  Effect.sync(() => {
+                    if (generation === myGen) {
+                      pages.put(pageKey, view, started);
+                    }
+                  }),
+                ),
+                Effect.onExit((exit) =>
+                  Effect.sync(() => {
+                    if (inFlight?.deferred === deferred) inFlight = undefined;
+                  }).pipe(
+                    Effect.andThen(
+                      Deferred.succeed(deferred, Exit.isSuccess(exit) && generation === myGen ? exit.value : undefined),
+                    ),
+                  ),
+                ),
+                Effect.ignore,
+              );
+              const fiber = yield* Effect.forkIn(task, scope);
+              inFlight = { key: pageKey, generation: myGen, deferred, fiber };
+            }),
+          awaitPrefetch: (pageKey) =>
+            Effect.suspend(() =>
+              inFlight?.key === pageKey && inFlight.generation === generation
+                ? Deferred.await(inFlight.deferred)
+                : Effect.succeed(undefined),
+            ),
+        };
+      }),
+    );
 
   static readonly layer = this.make(usageViewSize);
 }
@@ -182,7 +206,6 @@ export class GetUsageFilters extends Query.Service<GetUsageFilters>()('usage/Get
   success: UsageFilters,
   error: RpcError,
   staleTime: '5 minutes',
-  tags: [UsageFiltersTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -216,35 +239,6 @@ export class GetAdminAccess extends Query.Service<GetAdminAccess>()('settings/Ge
     Effect.gen(function* () {
       const rpc = yield* DashboardRpc;
       return () => rpc.getAdminAccess();
-    }),
-  );
-}
-
-export class GetPricingCatalog extends Query.Service<GetPricingCatalog>()('settings/GetPricingCatalog', {
-  success: PricingCatalogSchema,
-  error: RpcError,
-  staleTime: '5 minutes',
-  tags: [PricingTag],
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const rpc = yield* DashboardRpc;
-      return () => rpc.getPricingCatalog();
-    }),
-  );
-}
-
-export class GetUnresolvedPricing extends Query.Service<GetUnresolvedPricing>()('settings/GetUnresolvedPricing', {
-  args: { query: UsageQuery },
-  success: UnresolvedPricingSchema,
-  error: RpcError,
-  staleTime: '1 minute',
-  tags: [PricingTag],
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const rpc = yield* DashboardRpc;
-      return ({ query }) => rpc.getUnresolvedPricing(query);
     }),
   );
 }

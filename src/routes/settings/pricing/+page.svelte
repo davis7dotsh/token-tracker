@@ -24,4 +24,35 @@
 </script>
 
 <h1 class="settings-title">Pricing</h1>
-<div bind:this={container}></div>
+<div bind:this={container}>
+  <div class="pricing-settings">
+    <div class="pricing-catalog-meta">
+      <span>{data.catalog ? `Catalog updated ${data.catalog.info.updatedAt}` : 'Model prices'}</span>
+    </div>
+    {#if data.catalogError}
+      <div class="pricing-feedback" role="alert"><span>{data.catalogError}</span></div>
+    {:else if data.catalog}
+      <div class="pricing-body">
+        <div class="pricing-rule-list">
+          {#if data.catalog.info.rules.length > 0}
+            <div class="pricing-list-label">Saved rules <span>{data.catalog.info.rules.length}</span></div>
+            {#each data.catalog.info.rules as rule (rule.model)}
+              <div class="pricing-model-row">
+                <strong>{rule.model}</strong>
+                <span>
+                  {rule.kind === 'alias'
+                    ? `→ ${rule.target}`
+                    : rule.kind === 'free'
+                      ? 'Free'
+                      : (rule.nickname ?? 'Custom rates')}
+                </span>
+              </div>
+            {/each}
+          {:else}
+            <p class="pricing-list-empty">No saved custom pricing rules.</p>
+          {/if}
+        </div>
+      </div>
+    {/if}
+  </div>
+</div>

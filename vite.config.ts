@@ -28,6 +28,6 @@ export default defineConfig({
     { name: 'dashboard-dev-cache', apply: 'serve', config: () => ({ cacheDir: 'node_modules/.vite-dashboard-dev' }) },
     sveltekit({ adapter: adapter(), compilerOptions: { experimental: { async: true } } }),
   ],
-  ssr: { external: ['bun:sqlite'] },
+  ssr: { external: ['bun:sqlite'], noExternal: ['@effect/ui'] },
   server: { port: 5173, allowedHosts: ['.ts.net'] },
 });

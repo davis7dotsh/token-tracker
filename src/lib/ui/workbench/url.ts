@@ -9,6 +9,25 @@ const rangeValues = dashboardRanges.map((r) => r.value);
 const literal = <const V extends string>(value: string | null, values: readonly V[], fallback: V): V =>
   values.find((entry) => entry === value) ?? fallback;
 
+const ownedParamKeys = new Set([
+  'range',
+  'day',
+  'split',
+  'chartBy',
+  'breakdown',
+  'metric',
+  'chart',
+  'sort',
+  'order',
+  'page',
+  'devices',
+  'models',
+  'projects',
+  'providers',
+  'harnesses',
+  'excludedProjects',
+]);
+
 export const WorkbenchUrlSnapshotSchema = Schema.Struct({
   range: Schema.Literals(['', 'today', '7d', '30d', '90d', '6m']),
   day: Schema.String,
@@ -28,6 +47,7 @@ export const WorkbenchUrlSnapshotSchema = Schema.Struct({
   excludedProjects: Schema.String,
   hasSplit: Schema.Boolean,
   hasExcludedProjects: Schema.Boolean,
+  extraParams: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
 });
 export type WorkbenchUrlSnapshot = typeof WorkbenchUrlSnapshotSchema.Type;
 
@@ -53,6 +73,10 @@ export const defaultWorkbenchParams: WorkbenchParams = {
 export const parseWorkbenchUrl = (search: string): WorkbenchUrlSnapshot => {
   const sp = new URLSearchParams(search);
   const rawPage = Number(sp.get('page'));
+  const extraParams: Array<readonly [string, string]> = [];
+  for (const [k, v] of sp.entries()) {
+    if (!ownedParamKeys.has(k)) extraParams.push([k, v]);
+  }
   return {
     range: literal(sp.get('range'), rangeValues, ''),
     day: sp.get('day') ?? '',
@@ -72,6 +96,7 @@ export const parseWorkbenchUrl = (search: string): WorkbenchUrlSnapshot => {
     excludedProjects: sp.get('excludedProjects') ?? '',
     hasSplit: sp.has('split'),
     hasExcludedProjects: sp.has('excludedProjects'),
+    extraParams,
   };
 };
 
@@ -98,6 +123,10 @@ export const applyWorkbenchPatch = (
 
 export const serializeWorkbenchSearch = (snapshot: WorkbenchUrlSnapshot): string => {
   const sp = new URLSearchParams();
+  // Preserve repeated unrelated parameters owned outside the workbench.
+  for (const [k, v] of snapshot.extraParams) {
+    sp.append(k, v);
+  }
   const setIfNotDefault = <K extends keyof WorkbenchParams>(key: K, value: WorkbenchParams[K]) => {
     if (value !== defaultWorkbenchParams[key]) sp.set(key, String(value));
   };

@@ -139,7 +139,7 @@ export const Breakdown = Html.component({
         unpricedTokens: r.unpricedTokens ?? 0,
         text: label(g, r.name),
         suffix: g === 'devices' ? suffixes.get(r.name) : undefined,
-        color: colors[g][r.name] ?? neutral,
+        color: Object.hasOwn(colors[g], r.name) ? colors[g][r.name]! : neutral,
         values: list ? ((metric === 'tokens' ? r.t : r.c) ?? []) : [],
       }));
       const sumTokens = rows.reduce((sum, r) => sum + r.tokens, 0);
