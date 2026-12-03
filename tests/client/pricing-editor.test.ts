@@ -196,7 +196,8 @@ describe('pricing editor autosave drafts', () => {
 
   test('rule equality compares every saved field', () => {
     expect(sameRule(rates, { ...rates, rates: { ...rates.rates, cacheReadPerMillion: 1 } })).toBe(false);
-    expect(sameRule(rates, { ...rates, nickname: undefined })).toBe(false);
+    const { nickname: _dropNickname, ...ratesWithoutNickname } = rates;
+    expect(sameRule(rates, ratesWithoutNickname)).toBe(false);
     expect(sameRule({ model: 'a', kind: 'free' }, { model: 'b', kind: 'free' })).toBe(false);
     expect(sameRule(undefined, rates)).toBe(false);
     expect(sameRule({ model: 'a', kind: 'alias', target: 'x' }, { model: 'a', kind: 'alias', target: 'y' })).toBe(

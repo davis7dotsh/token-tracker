@@ -389,7 +389,11 @@ test('overlapping windows share historical pages while moves, deletions and back
       const store = yield* UsageStore;
       const registration = yield* store.registerDevice(pairingSecret, device);
       const write = (events: UsageEvent[], deletedIds?: string[]) =>
-        store.syncUsage(device.id, registration.token, { device, events, deletedIds });
+        store.syncUsage(device.id, registration.token, {
+          device,
+          events,
+          ...(deletedIds !== undefined ? { deletedIds } : {}),
+        });
       const record = (id: string, timestamp: string): UsageEvent => ({ ...event, id, timestamp });
       // The first request is on October 1 in UTC, despite its October 2 wall date.
       const old = record('moves', '2026-10-02T00:30:00+02:00');

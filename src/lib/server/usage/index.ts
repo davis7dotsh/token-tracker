@@ -155,7 +155,12 @@ export const collectUsage = Effect.fn('usage.collect')(function* (options: Colle
   if (grok.incomplete) markIncomplete();
   const antigravity = yield* collectAntigravityFiles(
     sources.flatMap((source, index) => (source.harness === 'antigravity' ? [{ source, index }] : [])),
-    { home, t3DataDirectory: options.t3DataDirectory, cacheDirectory, retainedCacheFiles },
+    {
+      home,
+      ...(options.t3DataDirectory !== undefined ? { t3DataDirectory: options.t3DataDirectory } : {}),
+      ...(cacheDirectory !== undefined ? { cacheDirectory } : {}),
+      retainedCacheFiles,
+    },
   );
   files.push(...antigravity.files);
   warnings.push(...antigravity.warnings);
@@ -189,8 +194,8 @@ export const collectUsage = Effect.fn('usage.collect')(function* (options: Colle
   // them after the parser cache on every collection so warm syncs refresh them.
   const t3Metadata = yield* readT3Metadata({
     home,
-    dataDirectory: options.t3DataDirectory,
-    url: options.t3Url,
+    ...(options.t3DataDirectory !== undefined ? { dataDirectory: options.t3DataDirectory } : {}),
+    ...(options.t3Url !== undefined ? { url: options.t3Url } : {}),
     onFailure: markIncomplete,
   });
   const sessionRepositories = new Map<string, string>();

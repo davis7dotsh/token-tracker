@@ -54,7 +54,7 @@ export const commitChangedBatches = <E, R, E2, R2, E3, R3>(
     const batches = changed.length
       ? byteBudgetedBatches(changed, (record) => Buffer.byteLength(JSON.stringify(record.event)), {
           maxBytes: options.maxBytes ?? defaultSyncBatchMaxBytes,
-          maxItems: options.maxItems,
+          ...(options.maxItems !== undefined ? { maxItems: options.maxItems } : {}),
           overheadBytes: options.overheadBytes ?? 4 * 1024,
         })
       : [[]];
@@ -99,7 +99,7 @@ export const commitRetractedBatches = <E, R, E2, R2, E3, R3>(
     let deleted = 0;
     for (const batch of byteBudgetedBatches(ids, (id) => Buffer.byteLength(JSON.stringify(id)), {
       maxBytes: options.maxBytes ?? defaultSyncBatchMaxBytes,
-      maxItems: options.maxItems,
+      ...(options.maxItems !== undefined ? { maxItems: options.maxItems } : {}),
       overheadBytes: options.overheadBytes ?? 2 * 1024,
     })) {
       const acknowledgement = yield* upload(batch);

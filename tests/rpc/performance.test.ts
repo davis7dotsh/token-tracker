@@ -122,6 +122,7 @@ const controlledHub = async (
   const options = {
     client: new Rpc.ServerClient(1),
     requestId: RpcMessage.RequestId('test-request'),
+    remoteParentSpan: undefined,
     headers: Headers.empty,
   };
   const getUsage = (query: UsageQuery = {}, signal?: AbortSignal) =>
@@ -1164,8 +1165,9 @@ test('indexed all-history pricing matches the full scan across owners, modeling 
   const stamp = '2026-10-15T10:00:00.000Z';
   const base = event({ timestamp: stamp, model: 'synthetic-rates' });
   const local = { ...base, deviceId: localDevice.id, id: 'locally-shadowed', inputTokens: 100 };
+  const { serviceTier: _dropTier, ...localNoTier } = local;
   const { runtime, getPricing } = await controlledHub(
-    Effect.succeed(usage([local, { ...local, id: 'remote-shadowed', costKnown: true, serviceTier: undefined }])),
+    Effect.succeed(usage([local, { ...localNoTier, id: 'remote-shadowed', costKnown: true }])),
   );
   await runtime.runPromise(TestClock.setTime(Date.parse(stamp) + 1));
   const store = await runtime.runPromise(UsageStore);
@@ -1176,21 +1178,26 @@ test('indexed all-history pricing matches the full scan across owners, modeling 
   const upload = (events: UsageEvent[], deletedIds: string[] = []) =>
     runtime.runPromise(store.syncUsage(remoteDevice.id, a.token, { device: remoteDevice, events, deletedIds }));
   const inputs = [0, 1, 200_000, 200_001, 272_000, 272_001];
-  const records = Array.from({ length: 900 }, (_, i) => ({
-    ...base,
-    id: `shape-${i}`,
-    inputTokens: inputs[i % inputs.length],
-    outputTokens: i % 7,
-    cacheReadTokens: i % 2,
-    cacheWriteTokens: i % 5,
-    cacheWrite1hTokens: [0, 1, 8, undefined][i % 4],
-    harness: i % 13 ? ('codex' as const) : ('grok' as const),
-    serviceTier: [undefined, '', 'standard', 'unmapped'][i % 4],
-    reportedCostUsd: i % 3,
-    costKnown: i % 7 === 0,
-    model: i % 3 ? 'synthetic-rates' : 'synthetic-free',
-    rawModel: i % 11 ? undefined : 'synthetic-alias',
-  }));
+  const records: UsageEvent[] = Array.from({ length: 900 }, (_, i) => {
+    const cacheWrite1hTokens = [0, 1, 8, undefined][i % 4];
+    const serviceTier = [undefined, '', 'standard', 'unmapped'][i % 4];
+    const rawModel = i % 11 ? undefined : 'synthetic-alias';
+    return {
+      ...base,
+      id: `shape-${i}`,
+      inputTokens: inputs[i % inputs.length]!,
+      outputTokens: i % 7,
+      cacheReadTokens: i % 2,
+      cacheWriteTokens: i % 5,
+      ...(cacheWrite1hTokens !== undefined ? { cacheWrite1hTokens } : {}),
+      harness: i % 13 ? ('codex' as const) : ('grok' as const),
+      ...(serviceTier !== undefined ? { serviceTier } : {}),
+      reportedCostUsd: i % 3,
+      costKnown: i % 7 === 0,
+      model: i % 3 ? 'synthetic-rates' : 'synthetic-free',
+      ...(rawModel !== undefined ? { rawModel } : {}),
+    };
+  });
   await upload([
     ...records,
     { ...base, id: 'utf16-id-\ud800', model: 'model-\ud800' },

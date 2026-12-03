@@ -1,7 +1,6 @@
-import type { StandardSchemaV1 } from 'runed/kit';
 import type { UsageQuery } from '../shared/domain';
 import { sessionSortKeys } from '../shared/session-sort';
-import { dashboardRanges, decodeFilter } from './dashboard-url';
+import { dashboardRanges, decodeFilter, type StandardSchemaV1 } from './dashboard-url';
 import { groups, type Group } from './usage-workbench';
 
 const literal = <const Value extends string>(value: unknown, values: readonly Value[], fallback: Value) =>

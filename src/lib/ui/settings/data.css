@@ -1,0 +1,41 @@
+.data-page .cursor-setup {
+  padding: 17px 0;
+  font-size: 13px;
+  line-height: 1.6;
+  border-bottom: 1px solid var(--border);
+}
+.data-page form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.data-page form label {
+  width: 100%;
+}
+.data-page form input {
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  width: min(100%, 300px);
+}
+.data-page summary {
+  width: fit-content;
+  color: var(--ink);
+  font-weight: 500;
+  cursor: pointer;
+}
+.data-page .cursor-setup p {
+  margin-bottom: 0;
+  color: var(--table-secondary);
+}
+.data-page a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.data-page .cursor-setup code {
+  overflow-wrap: anywhere;
+}

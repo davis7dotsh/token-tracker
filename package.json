@@ -42,19 +42,19 @@
     "check:svelte": "svelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings"
   },
   "dependencies": {
-    "@effect/platform-bun": "4.0.2",
-    "@effect/sql-sqlite-bun": "4.0.2",
+    "@effect/platform-bun": "4.2.0",
+    "@effect/sql-sqlite-bun": "4.2.0",
     "@fontsource-variable/geist": "5.3.0",
     "@js-temporal/polyfill": "^0.5.1",
     "csv-parse": "7.0.3",
     "d3": "7.9.0",
-    "effect": "4.0.2",
-    "runed": "0.37.1"
+    "effect": "4.2.0"
   },
   "devDependencies": {
     "@alchemy.run/frontend-frameworks": "2.0.0-beta.81",
     "@cloudflare/workers-types": "5.20261010.1",
-    "@effect/sql-sqlite-do": "4.0.2",
+    "@effect/sql-sqlite-do": "4.2.0",
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c827",
     "@sveltejs/adapter-node": "6.0.0",
     "@sveltejs/kit": "3.0.0",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
@@ -70,10 +70,8 @@
     "vite-plus": "1.0.0"
   },
   "overrides": {
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c827",
     "vite": "npm:@voidzero-dev/vite-plus-core@1.0.0"
   },
-  "packageManager": "bun@1.4.2",
-  "patchedDependencies": {
-    "runed@0.37.1": "patches/runed@0.37.1.patch"
-  }
+  "packageManager": "bun@1.4.2"
 }

@@ -37,25 +37,32 @@ const policy: PricingPolicy = {
     { model: 'partial', kind: 'rates', rates: { inputPerMillion: 3, outputPerMillion: 12 } },
   ],
 };
-const event = (overrides: Partial<UsageEvent> = {}): UsageEvent => ({
-  id: 'event',
-  timestamp: '2026-10-05T10:00:00.000Z',
-  harness: 'codex',
-  model: 'Paid model',
-  rawModel: 'custom',
-  project: '/work/app',
-  repository: 'github.com/ben/app',
-  sessionId: 'session',
-  inputTokens: 1_000_000,
-  outputTokens: 500_000,
-  cacheReadTokens: 2_000_000,
-  cacheWriteTokens: 400_000,
-  cacheWrite1hTokens: 100_000,
-  reasoningTokens: 100_000,
-  costUsd: 8.15,
-  costKnown: true,
-  ...overrides,
-});
+const event = (overrides: { [K in keyof UsageEvent]?: UsageEvent[K] | undefined } = {}): UsageEvent => {
+  const base: UsageEvent = {
+    id: 'event',
+    timestamp: '2026-10-05T10:00:00.000Z',
+    harness: 'codex',
+    model: 'Paid model',
+    rawModel: 'custom',
+    project: '/work/app',
+    repository: 'github.com/ben/app',
+    sessionId: 'session',
+    inputTokens: 1_000_000,
+    outputTokens: 500_000,
+    cacheReadTokens: 2_000_000,
+    cacheWriteTokens: 400_000,
+    cacheWrite1hTokens: 100_000,
+    reasoningTokens: 100_000,
+    costUsd: 8.15,
+    costKnown: true,
+  };
+  const result = { ...base };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === undefined) Reflect.deleteProperty(result, key);
+    else Reflect.set(result, key, value);
+  }
+  return result;
+};
 const dashboard = (events: readonly UsageEvent[], query: UsageQuery = { range: 'today', timezone: 'UTC' }) =>
   buildDashboard(
     { events, sources: [], warnings: [], pricingUpdatedAt: policy.catalog.updatedAt },

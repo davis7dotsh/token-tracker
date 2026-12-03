@@ -279,7 +279,9 @@ export const rpcHandlersLayer = (browserProof: string, options: HubOptions) =>
       });
       const effectiveQuery = (query: UsageQuery, policy: PricingPolicy): UsageQuery => ({
         ...query,
-        models: query.models && [...new Set(query.models.map((model) => resolveDisplayModel(model, policy)))],
+        ...(query.models
+          ? { models: [...new Set(query.models.map((model) => resolveDisplayModel(model, policy)))] }
+          : {}),
       });
       const decodeReadKey = Schema.decodeUnknownSync(
         Schema.fromJsonString(
@@ -350,7 +352,7 @@ export const rpcHandlersLayer = (browserProof: string, options: HubOptions) =>
             store.getUsage(localDeviceId, {
               ...(start ? { start } : {}),
               ...(end ? { end } : {}),
-              devices: query.devices,
+              ...(query.devices !== undefined ? { devices: query.devices } : {}),
               candidateIds: localCandidates,
             }),
             cachedDimensions?.epoch === dimEpoch

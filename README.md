@@ -348,16 +348,17 @@ Zed uses the project settings in `.zed/settings.json` to format supported source
 
 The toolchain is pinned to Vite+ 1.0.0 and the latest stable native TypeScript compiler verified during setup, 7.0.2, installed as `@typescript/native` via an npm alias. This is the released Go compiler previously published as `@typescript/native-preview`; its executable is now named `tsc`. TypeScript 6 remains installed for SvelteKit and Svelte Check's JavaScript tooling APIs. Vite+ bundles its own Go-based `oxlint-tsgolint` 7.0.2003 for type-aware linting. Formatting/lint settings live in `vite.config.ts`, with Svelte formatting enabled and generated builds, the pricing snapshot, and third-party license text excluded from formatting.
 
-Runed 0.37.1 is pinned with a Bun patch in `patches/` for SvelteKit 3's shallow URL/navigation APIs, matching server-rendered URL state, literal string parameters, and per-update history behavior. Recheck the patch when upgrading Runed or SvelteKit.
+Client UI and reactivity are built with `@effect/ui` (Effect 4.2.0) mounted inside thin SvelteKit 3 route shells that handle HTTP routing, server loads, form actions, and progressive-enhancement fallbacks.
 
 Tests cover parser deduplication/compaction, cache and pricing accounting, filtering/timezone boundaries, authenticated RPC and atomic SQLite writes, retry-safe checkpoints, historical imports/corrections, and read-only CLI checks. Linux scheduled pushes have also been exercised with the compiled binary. macOS and Windows binaries cross-compile; LaunchAgent and Task Scheduler execution need verification on an actual Mac and Windows machine.
 
 - `src/lib/server/usage`: shared collection, accounting, repository identity, and aggregation.
 - `src/lib/shared`: validated data and Effect RPC contracts.
 - `src/lib/server/rpc`: SQLite persistence, pairing, and HTTP/RPC handlers.
-- `src/lib/client/rpc.ts`: scoped RPC client shared by Svelte and the CLI.
+- `src/lib/client`: scoped RPC client, URL/cache helpers, and shared chart/format logic.
+- `src/lib/ui`: Effect UI components, queries, commands, and shared atoms.
 - `src/cli`: Effect commands, configuration, incremental sync, and scheduling.
-- `src/routes` and `src/lib/components`: SvelteKit dashboard.
+- `src/routes`: SvelteKit 3 server routes, form actions, and thin Effect UI mount hosts.
 - `src/lib/server/host`: the `#hub` request handler for each host. Bun builds use `bun.ts`; the Cloudflare stack aliases `cloudflare.ts`.
 - `src/cloud`: the Cloudflare Hub Worker and its SQLite Durable Object.
 - `src/deploy`: the Alchemy resource that installs the self-hosted dashboard service.

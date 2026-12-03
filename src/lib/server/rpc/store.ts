@@ -83,20 +83,26 @@ const decodeEvent = (payload: string) => decodeEventObject(JSON.parse(payload));
 const decodeSources = Schema.decodeUnknownSync(sourcesJson);
 // Optional metadata can disappear temporarily when a collector cannot read
 // T3's database. Absence means unknown, rather than a request to erase it.
-const preserveSessionMetadata = (incoming: UsageEvent, previous?: SessionMetadata) => ({
-  sessionTitle: incoming.sessionTitle ?? previous?.sessionTitle,
-  projectName: incoming.projectName ?? previous?.projectName,
-  t3ThreadId:
+const preserveSessionMetadata = (incoming: UsageEvent, previous?: SessionMetadata): SessionMetadata => {
+  const sessionTitle = incoming.sessionTitle ?? previous?.sessionTitle;
+  const projectName = incoming.projectName ?? previous?.projectName;
+  const t3ThreadId =
     incoming.t3ThreadId ??
     (incoming.t3ThreadUrl === undefined || incoming.t3ThreadUrl === previous?.t3ThreadUrl
       ? previous?.t3ThreadId
-      : undefined),
-  t3ThreadUrl:
+      : undefined);
+  const t3ThreadUrl =
     incoming.t3ThreadUrl ??
     (incoming.t3ThreadId === undefined || incoming.t3ThreadId === previous?.t3ThreadId
       ? previous?.t3ThreadUrl
-      : undefined),
-});
+      : undefined);
+  return {
+    ...(sessionTitle !== undefined ? { sessionTitle } : {}),
+    ...(projectName !== undefined ? { projectName } : {}),
+    ...(t3ThreadId !== undefined ? { t3ThreadId } : {}),
+    ...(t3ThreadUrl !== undefined ? { t3ThreadUrl } : {}),
+  };
+};
 const preserveRepository = (incoming: UsageEvent, previous?: UsageEvent) =>
   previous?.t3ThreadId &&
   previous.repository &&

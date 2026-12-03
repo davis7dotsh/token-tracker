@@ -96,7 +96,7 @@ test.skipIf(Boolean(process.env.CLAUDE_CONFIG_DIR || process.env.XDG_CONFIG_HOME
   'new default XDG roots are detected and use the same discovery as collection',
   async () => {
     const home = await temporary();
-    const options = { ...optionsFor(home), claudeDirs: undefined };
+    const { claudeDirs: _dropClaudeDirs, ...options } = optionsFor(home);
     const xdg = process.env.XDG_CONFIG_HOME || join(home, '.config');
     const initial = await revision(options);
     await write(join(xdg, 'claude/projects/new.jsonl'), '{}\n');

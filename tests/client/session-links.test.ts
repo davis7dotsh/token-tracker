@@ -79,7 +79,9 @@ test('native links require a coherent binding and reject malformed or cleared we
     'https://app.t3.codes/env%2Fother/thread',
     'https://app.t3.codes/%ZZ/thread',
   ])
-    expect(nativeThreadUrl({ t3ThreadId: 'thread', t3ThreadUrl })).toBeUndefined();
+    expect(
+      nativeThreadUrl({ t3ThreadId: 'thread', ...(t3ThreadUrl !== undefined ? { t3ThreadUrl } : {}) }),
+    ).toBeUndefined();
   expect(nativeThreadUrl({ t3ThreadUrl: 'https://app.t3.codes/env/thread' })).toBeUndefined();
   expect(
     nativeThreadUrl({ t3ThreadId: 'thread/other', t3ThreadUrl: 'https://app.t3.codes/env/thread%2Fother' }),
