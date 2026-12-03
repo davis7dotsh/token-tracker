@@ -51,7 +51,8 @@
     "effect": "4.2.0"
   },
   "devDependencies": {
-    "@alchemy.run/frontend-frameworks": "2.0.0-beta.81",
+    "@alchemy.run/cloudflare": "2.0.0-beta.87",
+    "@alchemy.run/frontend-frameworks": "2.0.0-beta.87",
     "@cloudflare/workers-types": "5.20261010.1",
     "@effect/sql-sqlite-do": "4.2.0",
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c827",
@@ -61,7 +62,7 @@
     "@types/bun": "latest",
     "@types/d3": "7.4.3",
     "@typescript/native": "npm:typescript@7.0.2",
-    "alchemy": "2.0.0-beta.81",
+    "alchemy": "2.0.0-beta.87",
     "playwright": "^1.63.0",
     "svelte": "5.57.1",
     "svelte-check": "4.7.6",
